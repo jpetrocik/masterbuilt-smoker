@@ -1,1 +1,11 @@
 server/data
+.env
+
+# KiCad
+**/.history/
+**/snapshots/
+*-backups/
+*.lck
+_autosave-*
+fp-info-cache
+*.kicad_prl
