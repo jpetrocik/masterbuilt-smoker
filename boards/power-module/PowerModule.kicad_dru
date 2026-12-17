@@ -1,4 +1,13 @@
 (version 1)
+
 (rule "Mains to low voltage"
   (condition "(A.NetName == '/HOT' || A.NetName == '/NEUTRAL' || A.NetName == '/HOT_F') && B.NetName != '/HOT' && B.NetName != '/NEUTRAL' && B.NetName != '/HOT_F'")
   (constraint clearance (min 3mm)))
+
+(rule "Mains to board edge"
+  (condition "A.NetName == '/HOT' || A.NetName == '/NEUTRAL' || A.NetName == '/HOT_F'")
+  (constraint edge_clearance (min 2mm)))
+
+(rule "Mains to chassis mounting holes"
+  (condition "(A.NetName == '/HOT' || A.NetName == '/NEUTRAL' || A.NetName == '/HOT_F') && B.memberOfFootprint('H*')")
+  (constraint hole_clearance (min 4.9mm)))

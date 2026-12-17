@@ -12,29 +12,30 @@
 
 | # | ID | Board / Area | Severity | Title | Status |
 |---|---|---|---|---|---|
-| 1 | PM-1 | Power Module | **CRITICAL** | Unfused 120 VAC `/HOT` pour overlaps `H4` M3 mounting hardware & tight edge/NPTH rules | `ACCEPTED` |
-| 2 | PM-2 | Power Module | **HIGH** | `F1` BOM lists Very-Fast Nano2 `453` as slow-blow + 50 A SMD mains breaking capacity | `ACCEPTED` |
-| 3 | PM-3 | Power Module | **HIGH** | `C1 = 1000 µF` exceeds typical 5 W flyback capacitive load limit (`Co,max`) & missing `1 µF` ceramic | `ACCEPTED` |
-| 4 | PM-4 | Power Module | **MEDIUM** | Schematic values `J6 = "SSR 1"` / `J8 = "SSR 2"` imply mains dead-short (mismatch with PCB `HOT2`/`NEUTRAL2`) | `ACCEPTED` |
-| 5 | PM-5 | Power Module | **MEDIUM** | `/HOT` and `/NEUTRAL` 6–7 A pours are on `F.Cu` only (mirroring to `B.Cu` reinforces Faston tabs) | `ACCEPTED` |
-| 6 | PM-6 | Power Module | **MEDIUM** | `PS1` M3 standoff overlaps `F.Cu` `GND` trace (`-0.90 mm`) & bottom-side mains pin clearance to steel plate | `ACCEPTED` |
+| 1 | PM-1 | Power Module | **CRITICAL** | Unfused 120 VAC `/HOT` pour overlaps `H4` M3 mounting hardware & tight edge/NPTH rules | `DONE` |
+| 2 | PM-2 | Power Module | **HIGH** | `F1` BOM lists Very-Fast Nano2 `453` as slow-blow + 50 A SMD mains breaking capacity | `DONE` |
+| 3 | PM-3 | Power Module | **HIGH** | `C1 = 1000 µF` exceeds typical 5 W flyback capacitive load limit (`Co,max`) & missing `1 µF` ceramic | `DONE` |
+| 4 | PM-4 | Power Module | **MEDIUM** | Schematic values `J6 = "SSR 1"` / `J8 = "SSR 2"` imply mains dead-short (mismatch with PCB `HOT2`/`NEUTRAL2`) | `DONE` |
+| 5 | PM-5 | Power Module | **MEDIUM** | `/HOT` and `/NEUTRAL` 6–7 A pours are on `F.Cu` only (mirroring to `B.Cu` reinforces Faston tabs) | `DONE` |
+| 6 | PM-6 | Power Module | **MEDIUM** | `PS1` M3 standoff overlaps `F.Cu` `GND` trace (`-0.90 mm`) & bottom-side mains pin clearance to steel plate | `DONE` |
 | 7 | CTRL-1 | Controller | **HIGH** | Pre-fab check: Keyboard resistor ladder (`J2` → `GPIO36`) vs. ESP32 `ADC1` `2.45 V` linear ceiling | `OPEN (SKIPPED)` |
-| 8 | CTRL-2 | Controller | **HIGH** | BOM ordering trap on `U4`: specify `AP7361C-33E-13` (not reversed-pinout `AP7361C-33ER-13`) | `ACCEPTED` |
-| 9 | CTRL-3 | Controller | **MEDIUM** | `GPIO5` (`HEAT`) reset pull-up vs. `R17 = 10 kΩ` (`0.60 V` at boot near `Q1` $V_{BE}$); consider `4.7 kΩ` | `ACCEPTED` |
-| 10 | CTRL-4 | Controller | **LOW** | Blue LED `D1` series resistor `R6 = 100 Ω` (`~4 mA`) much brighter than Red/Amber LEDs (`1 kΩ`, `~1.3 mA`) | `ACCEPTED` |
-| 11 | CTRL-5 | Controller | **LOW** | DRC `0.0 mm` silk/mask rule floors hiding minor silkscreen overlaps (`5V`, `SCL`, `3V3 ONLY`, `C9`, `RS`) & `TP3` courtyard | `ACCEPTED` |
-| 12 | CTRL-6 | Controller | **LOW** | Fab & bench notes: `0.2 mm` thermal via drills on `U3`, green mask for `0.5 mm` VSSOP-10, `J4` `3V3` contention | `ACCEPTED` |
+| 8 | CTRL-2 | Controller | **HIGH** | BOM ordering trap on `U4`: specify `AP7361C-33E-13` (not reversed-pinout `AP7361C-33ER-13`) | `DONE` |
+| 9 | CTRL-3 | Controller | **MEDIUM** | `GPIO5` (`HEAT`) reset pull-up vs. `R17 = 10 kΩ` (`0.60 V` at boot near `Q1` $V_{BE}$); consider `4.7 kΩ` | `DONE` |
+| 10 | CTRL-4 | Controller | **LOW** | Blue LED `D1` series resistor `R6 = 100 Ω` (`~4 mA`) much brighter than Red/Amber LEDs (`1 kΩ`, `~1.3 mA`) | `DONE` |
+| 11 | CTRL-5 | Controller | **LOW** | DRC `0.0 mm` silk/mask rule floors hiding minor silkscreen overlaps (`5V`, `SCL`, `3V3 ONLY`, `C9`, `RS`) & `TP3` courtyard | `DONE` |
+| 12 | CTRL-6 | Controller | **LOW** | Fab & bench notes: `0.2 mm` thermal via drills on `U3`, green mask for `0.5 mm` VSSOP-10, `J4` `3V3` contention | `DONE` |
 | 13 | SYS-1 | Cross-Board | **IMPORTANT** | `Controller J3` ↔ `PowerModule J1` cable must be wired `Pin 1 ↔ Pin 1` (off-the-shelf flat XH jumpers reverse `1↔4`) | `OPEN (SKIPPED)` |
 | 14 | FW-1 | Firmware | **HIGH** | Negative `int16_t` `ADS1115` codes near `0 V` wrap around in unsigned math (breaks short-circuit fault check) | `REJECTED` |
 | 15 | FW-2 | Firmware | **MEDIUM** | Millivolt integer truncation loses 3 bits (`8×`) of ADC resolution & risks `uint32_t` overflow with `Rs = 47 kΩ` | `REJECTED` |
 | 16 | FW-3 | Firmware | **MEDIUM** | `TFT_eSPI` pin config lives in untracked `.pio/libdeps/.../User_Setup.h` instead of `platformio.ini` `build_flags` | `REJECTED` |
+| 17 | CTRL-7 | Controller | **LOW** | Probe jack (`J5`–`J8`) ESD: is a TVS diode needed on the probe lines? | `DONE` |
 
 ---
 
 ## Detailed Review Items
 
 ### Item 1 (`PM-1`) — [CRITICAL] Unfused 120 VAC `/HOT` pour overlaps `H4` M3 mounting hardware & tight edge/NPTH rules
-- **Status:** `ACCEPTED`
+- **Status:** `DONE`
 - **Location:** `boards/power-module/PowerModule.kicad_pcb`, `PowerModule.kicad_dru`, `PowerModule.kicad_pro`
 - **Finding:**
   - `H4` (`MountingHole_3.2mm_M3`, bolted to the grounded steel plate) is at `(181.741, 142.084)` (hole left edge at `x = 180.141 mm`).
@@ -48,7 +49,7 @@
 ---
 
 ### Item 2 (`PM-2`) — [HIGH] `F1` BOM lists Very-Fast Nano2 `453` as slow-blow + 50 A SMD mains breaking capacity
-- **Status:** `ACCEPTED`
+- **Status:** `DONE`
 - **Location:** `boards/power-module/bom.csv` (line 4), `PowerModule.kicad_pcb` (`F1`), `boards/TODO.md` (line 83)
 - **Finding:**
   - `bom.csv` specifies `F1` as `"T500mA 125VAC slow-blow, Littelfuse Nano2 453 series"`. Littelfuse **`451/453` is Very Fast-Acting (`F`)** with melting $I^2t = 0.0795\text{ A}^2\text{s}$, which risks nuisance blowing on `SM-PLG06-05` turn-on inrush (`5–10 A` peak). The Nano2 Slo-Blo (`T`) equivalent is **`452/454` (`0454.500`, $I^2t = 0.24\text{ A}^2\text{s}$)**.
@@ -60,7 +61,7 @@
 ---
 
 ### Item 3 (`PM-3`) — [HIGH] `C1 = 1000 µF` exceeds typical 5 W flyback capacitive load limit & missing `1 µF` ceramic
-- **Status:** `ACCEPTED`
+- **Status:** `DONE`
 - **Location:** `boards/power-module/PowerModule.kicad_sch`, `PowerModule.kicad_pcb`, `bom.csv` (`C1`)
 - **Finding:**
   - `C1` is `1000 µF 25 V` (plus `110 µF` on the controller = `1,110 µF` total). Small 5 W isolated flyback AC-DC modules typically specify $C_{o,\max} \approx 470\text{–}680\text{ }\mu\text{F}$ (the `SM-PLG06-05` datasheet recommends `47 µF / 25 V` low-ESR electrolytic + `1 µF / 50 V` ceramic); excessive bulk capacitance can cause cold-start overcurrent hiccuping.
@@ -72,7 +73,7 @@
 ---
 
 ### Item 4 (`PM-4`) — [MEDIUM] Schematic values `J6 = "SSR 1"` / `J8 = "SSR 2"` imply mains dead-short
-- **Status:** `ACCEPTED`
+- **Status:** `DONE`
 - **Location:** `boards/power-module/PowerModule.kicad_sch` (`J5–J8`)
 - **Finding:**
   - On `PowerModule.kicad_sch`, `J6` (connected to `/HOT`) has value `"SSR 1"` and `J8` (connected to `/NEUTRAL`) has value `"SSR 2"`. Literally wiring the SSR AC load terminals to `SSR 1` and `SSR 2` would short `HOT` to `NEUTRAL` when the SSR turns on.
@@ -84,7 +85,7 @@
 ---
 
 ### Item 5 (`PM-5`) — [MEDIUM] `/HOT` and `/NEUTRAL` 6–7 A pours are on `F.Cu` only
-- **Status:** `ACCEPTED`
+- **Status:** `DONE`
 - **Location:** `boards/power-module/PowerModule.kicad_pcb` (`J5–J8` copper zones)
 - **Finding:**
   - The high-current (`6–7 A` heater) `/HOT` and `/NEUTRAL` zones are poured only on `F.Cu`.
@@ -95,7 +96,7 @@
 ---
 
 ### Item 6 (`PM-6`) — [MEDIUM] `PS1` M3 standoff overlaps `F.Cu` `GND` trace & bottom-side mains pin clearance
-- **Status:** `ACCEPTED`
+- **Status:** `DONE`
 - **Location:** `boards/power-module/PowerModule.kicad_pcb` (`PS1`), `boards/power-module/bom.csv`
 - **Finding:**
   - At `PS1`'s upper-left `3.2 mm` mounting hole `(131.64, 104.68)`, the `0.6 mm` `GND` trace runs `0.50 mm` from the hole edge (`-0.90 mm` overlap under a `Ø 6.0 mm` M3 standoff/nut), and at the lower-left hole `(131.64, 122.08)` the `+5V` trace is `0.10 mm` from a `Ø 6.0 mm` standoff.
@@ -120,7 +121,7 @@
 ---
 
 ### Item 8 (`CTRL-2`) — [HIGH] BOM ordering trap on `U4`: `AP7361C-33E-13` vs. `AP7361C-33ER-13`
-- **Status:** `ACCEPTED`
+- **Status:** `DONE`
 - **Location:** `boards/controller/bom.csv` (line 19, `U4`)
 - **Finding:**
   - `Controller.kicad_sch` and `Controller.kicad_pcb` wire `U4` (`SOT-223-3_TabPin2`) for standard `AP7361C-33E` pinout: `Pin 1 = IN (+5V)`, `Pin 2 / Tab = GND`, `Pin 3 = OUT (+3V3)`.
@@ -132,7 +133,7 @@
 ---
 
 ### Item 9 (`CTRL-3`) — [MEDIUM] `GPIO5` (`HEAT`) reset pull-up vs. `R17 = 10 kΩ` (`0.60 V` at boot)
-- **Status:** `ACCEPTED`
+- **Status:** `DONE`
 - **Location:** `boards/controller/Controller.kicad_sch` & `bom.csv` (`R17`, `Q1`, `U3` Pin 29 `IO5`)
 - **Finding:**
   - `GPIO5` is an ESP32 strapping pin with an internal `~45 kΩ` pull-up during reset. With `R17 = 10 kΩ` to `GND`, `HEAT` sits at $3.3 \times \frac{10}{45+10} = 0.60\text{ V}$ while in reset or before `pinMode(HEAT_PIN, OUTPUT)` executes — close to `Q1` (`MMBT3904`) turn-on $V_{BE}$ at elevated temperatures ($\sim 0.52\text{ V}$ at $65^\circ\text{C}$).
@@ -143,7 +144,7 @@
 ---
 
 ### Item 10 (`CTRL-4`) — [LOW] Blue LED `D1` resistor `R6 = 100 Ω` brightness vs. `D2`/`D3` (`1 kΩ`)
-- **Status:** `ACCEPTED`
+- **Status:** `DONE`
 - **Location:** `boards/controller/Controller.kicad_sch` & `bom.csv` (`R6`, `D1`)
 - **Finding:**
   - `D1` (Blue 0805 LED on `IO2`) uses `R6 = 100 Ω` (`~4 mA`), whereas `D2` (Red `POWER`) and `D3` (Amber `HEAT`) use `1 kΩ` (`~1.3–1.4 mA`). Modern high-efficiency blue InGaN LEDs at `4 mA` are typically blinding compared to red/amber at `1.3 mA`. (`D1` to `GND` on `IO2` is safe for ESP32 UART download strapping.)
@@ -154,7 +155,7 @@
 ---
 
 ### Item 11 (`CTRL-5`) — [LOW] DRC `0.0 mm` silk/mask rule floors hiding minor silkscreen overlaps & `TP3` courtyard
-- **Status:** `ACCEPTED`
+- **Status:** `DONE`
 - **Location:** `boards/controller/Controller.kicad_pro`, `Controller.kicad_pcb`
 - **Finding:**
   - `Controller.kicad_pro` sets `min_clearance: 0.0`, `min_silk_clearance: 0.0`, and `solder_mask_to_copper_clearance: 0.0` (copper clearances are still properly enforced at `0.2 mm` via netclasses).
@@ -172,7 +173,7 @@
 ---
 
 ### Item 12 (`CTRL-6`) — [LOW] Fabrication quote & bench bring-up notes (`0.2 mm` drills, solder mask color, `J4` `3V3`)
-- **Status:** `ACCEPTED`
+- **Status:** `DONE`
 - **Location:** `boards/controller/Controller.kicad_pcb` (`U3`, `U1/U2`, `J4`), `boards/TODO.md`
 - **Finding:**
   - `U3` (`ESP32-WROOM-32UE`) thermal pad uses `0.2 mm` via drills (`0.6 mm` pad). Some fabs (e.g., PCBWay standard vs. advanced, or surcharge below `0.3 mm`) charge extra for `< 0.3 mm` drills, whereas JLCPCB includes `0.2 mm` on multi-layer or small surcharge on 2-layer; `0.3 mm` drills in `0.6 mm` thermal pads also work cleanly if a fab charges extra for `0.2 mm`.
@@ -227,3 +228,18 @@
 - **Recommendation:**
   - Move the complete `TFT_eSPI` configuration into `build_flags` in `firmware/platformio.ini` (`-DUSER_SETUP_LOADED=1`, `-DST7735_DRIVER=1`, `-DTFT_MOSI=23`, `-DTFT_SCLK=18`, `-DTFT_CS=15`, `-DTFT_DC=13`, `-DTFT_RST=14`, `-DTFT_BL=27`, `-DTFT_MISO=-1`, `-DTFT_BACKLIGHT_ON=HIGH`, fonts, and SPI clock).
 - **Decision / Notes:** **Rejected (2026-12-11)** — Firmware review will be handled separately.
+
+---
+
+### Item 17 (`CTRL-7`) — [LOW] Probe jack (`J5`–`J8`) ESD: is a TVS diode needed on the probe lines?
+- **Status:** `DONE`
+- **Location:** `boards/controller/Controller.kicad_sch`, `Controller.kicad_pcb` (`J5`–`J8`, `C2`–`C5`, `R13`–`R16`)
+- **Finding:**
+  - Front end per probe (`J5` shown): `J5` tip ── `R3 47k` to `+3V3` ── `C3 100 nF 50 V X7R` to `GND` ── `R16 1k` ── `U1` `AIN0` (`ADS1115`). The `100 nF` capacitor sits at the jack, ahead of the `1 kΩ` series resistor (`J6`: `C4`/`R15`, `J7`: `C5`/`R14`, `J8`: `C2`/`R13`).
+  - IEC 61000-4-2 contact `8 kV` (`150 pF`, $Q = 1.2\text{ µC}$) into `100 nF` raises the node by at most $\approx 12\text{ V}$; the `1 kΩ` then limits current into the `ADS1115` internal clamps to $\approx (12 - 3.6)\text{ V} / 1\text{ kΩ} \approx 8\text{ mA}$, within its `10 mA` input-current limit. Air `15 kV` gives $\approx 22\text{ V}$ / `~19 mA` briefly, which is past the limit but short and unlikely, since it needs a zap to the plug or tip while it is out of the jack.
+  - A TVS costs accuracy: the node is high impedance (`47 kΩ` against a thermistor of hundreds of kΩ when cold). A typical `3.3 V`-standoff ESD diode leaks up to `1 µA`, which is `~40 mV` of error and several °F.
+  - A TVS would not help with mains contact from a damaged probe cable; the isolated supply covers that case.
+- **Recommendation:**
+  - No TVS. Keep `C2`–`C5` at `100 nF 50 V` next to their jacks, with each capacitor's `GND` pad and the jack sleeve going straight into the `GND` pour.
+  - Optional fallback if more margin is wanted: a low-leakage unidirectional ESD diode with **`5 V` standoff** (nA-range leakage at `3.3 V`, e.g. `≤ 50 nA`, `< 1 pF`) at the jack, in parallel with the capacitor.
+- **Decision / Notes:** **Not needed (2026-12-14)**: the `100 nF` at the jack plus the `1 kΩ` series resistor is enough. No schematic, BOM, or firmware change.

@@ -1,0 +1,138 @@
+# Firmware notes
+
+Design notes for the firmware: hardware facts and the reasoning behind values in `src/config.h`.
+Open work lives in `TODO.md`.
+
+## Thermistor inputs (controller board rev 2.4.0)
+
+### Circuit
+
+All five inputs use the same divider: a 1% fixed resistor from +3V3 to the sense node, and the
+NTC from the sense node to GND. Each sense node has 100 nF to GND and reaches the ADC through
+1 kΩ.
+
+```
++3V3 ── Rs ──┬── 1k ── ADS1115 AINx
+             │
+            NTC        100nF to GND on the sense node
+             │
+            GND
+```
+
+The ADC sees `V = Vcc · Rt / (Rs + Rt)`, so the firmware must compute
+
+```
+Rt = Rs · V / (Vcc − V)
+```
+
+`Rs · (Vcc / V − 1)` is the formula for the NTC on the +3V3 side (older hardware) and gives
+wrong values on this board.
+
+| Input | Jack | Rs | ADC | Input |
+|---|---|---|---|---|
+| Probe 1 | J5 | R3, 47 kΩ | ADS1 (0x48) | AIN1 |
+| Probe 2 | J6 | R2, 47 kΩ | ADS1 (0x48) | AIN2 |
+| Probe 3 | J7 | R1, 47 kΩ | ADS1 (0x48) | AIN3 |
+| Probe 4 | J8 | R5, 47 kΩ | ADS2 (0x49) | AIN0 |
+| Cabinet | J3 pin 3 (TEMP) | R4, 15 kΩ | ADS2 (0x49) | AIN1 |
+| +3V3 sense | none | R20, 1 kΩ (series) | ADS2 (0x49) | AIN2 |
+
+ADS1 AIN0 and ADS2 AIN3 are tied to GND.
+
+The ADS1115 measures against its own internal reference, not against +3V3, so any error in the
++3V3 rail goes straight into the temperature. Read ADS2 AIN2 and use it as `Vcc` in the formula,
+which makes the measurement ratiometric. With the hard-coded 3.300 V, a rail that is 1% high reads
+about 1–2 °F low on the cabinet and up to 2.5 °F low on a probe at 45 °F (with 47 kΩ).
+
+Fault readings: open or unplugged sensor → about Vcc; shorted sensor → about 0 V.
+
+### Sensor calibration
+
+Measured resistances (from `src/config.h`). The Steinhart–Hart coefficients there reproduce all
+three points to within 0.05 °F.
+
+| Temp | Cabinet NTC | Probe NTC |
+|---|---|---|
+| 81 °F (27.2 °C) | 48 407 Ω | 112 222 Ω |
+| 174 °F (78.9 °C) | 8 456 Ω | 14 000 Ω |
+| 286 °F (141 °C) | 2 094 Ω | 2 619 Ω |
+| R25 (fitted) | about 53 kΩ | about 125 kΩ |
+
+### Choosing Rs
+
+The working ranges are 75–275 °F for the cabinet (the same as the accepted target range,
+`MIN_TEMP`–`MAX_TEMP`) and 45–175 °F for the probes. A good Rs is roughly the geometric mean of
+the NTC resistance at the two ends of the range:
+
+- Cabinet: √(55.7 kΩ × 2.35 kΩ) ≈ 11 kΩ → **15 kΩ** fitted (chosen for 75–250 °F, which gave
+  13 kΩ; still a good fit at 275 °F).
+- Probe: √(337 kΩ × 13.8 kΩ) ≈ 68 kΩ → **47 kΩ** fitted. This keeps the 45 °F end away from the
+  rail; it is close to the optimum.
+
+ADS1115 at `GAIN_ONE` (±4.096 V, 0.125 mV per count), Vcc = 3.300 V:
+
+| Input | Rs | Low end | Mid | High end |
+|---|---|---|---|---|
+| Cabinet | 15 kΩ | 75 °F: 2.60 V, 107 counts/°F | 175 °F: 1.18 V, 91 counts/°F | 275 °F: 0.45 V, 33 counts/°F |
+| Probe | 47 kΩ | 45 °F: 2.90 V, 97 counts/°F | 110 °F: 1.75 V, 157 counts/°F | 175 °F: 0.75 V, 83 counts/°F |
+
+The board used 10 kΩ for the probes before. At 45 °F that sat at 3.21 V (about 0.1 V from the
+rail) with only 25 counts/°F, and a 1% rail error was worth about 12 °F there.
+
+Self-heating is under 0.25 mW at any point in either range, so it is negligible.
+
+### How the firmware reads them
+
+The code is in `src/sensors.cpp`; the input table and the thresholds are in `src/config.h`.
+
+- Every 500 ms each input is read once, +3V3 first, at `GAIN_ONE`. A conversion that hasn't
+  finished in 20 ms, or a negative reading, is an ADC error (the library's own
+  `readADC_SingleEnded()` waits forever if an ADS1115 stops answering).
+- Each raw sample is classified by V/Vcc: **open** at ≥ 0.98, **short** at ≤ 0.01, otherwise
+  **OK**. +3V3 itself must be within 3.13–3.47 V, or every input counts as an ADC error.
+- If the +3V3 sample is bad, the thermistors are not sampled that cycle.
+- An OK sample makes the input OK at once. An open sample makes it OPEN at once (not debounced).
+  A short or ADC error sample needs 3 in a row (`SENSOR_ERROR_LIMIT`, 1.5 s) to make it ERROR;
+  until then the input keeps its state and the volts of its last OK sample.
+- Volts are not filtered. The last OK sample is converted with `Rt = Rs · V / (Vcc − V)` and
+  Steinhart–Hart, using the last OK +3V3 sample as Vcc. `readSensors()` then filters the
+  temperature as it stores it: an EMA with α = 0.2 per sample (about 2 s delay), seeded from the
+  first reading (cabinet) or when a probe becomes present.
+- **Cabinet:** an open or failed cabinet input, or a failed +3V3, aborts the smoker (see Abort).
+  Without a reading (before the first OK sample, or once the input is not OK) `temperature` is
+  `NO_TEMPERATURE`:
+  no PID, no ABORT check, the LCD shows `---°` and the status sends `"smokerTemperature": null`.
+  Start-up ends within 3 samples, as OK or as an abort.
+- **Probes:** open means unplugged, which is normal; short and ADC error are treated the same.
+  An unplugged probe is left out of the status and its alarm is off; its target is kept.
+
+## Safety behaviour
+
+- **Watchdog:** the loop task is watched with a 15 s timeout. The longest normal stall is an MQTT
+  reconnect (2 s TCP connect + 2 s broker reply); the DNS lookup is asynchronous, because the core's
+  `WiFi.hostByName()` can block for 15 s. During an OTA upload the heater is held off and the
+  watchdog is reset on each progress callback.
+- **Resume:** the cook (target, probe targets, elapsed time, timer remaining) is kept in RTC
+  memory. It resumes after a watchdog, software (including OTA) or crash reset, at most 3 times in
+  10 minutes, but never after power-on or brownout. The status reports `bootReason` and `resumed`.
+- **Abort:** a filtered cabinet reading above `ABORT_TEMP` (175 °C), a cabinet or +3V3 sensor
+  fault, or an ADS1115 that fails to start at boot ends the cook, turns the heater off and sets
+  `abort` and `abortReason` (`overTemperature`, `cabinetSensor`, `reference`, `adc`) in the status. Sensors are still read, for the display only. Wi-Fi, MQTT and OTA keep running. Only unplugging the
+  smoker clears it.
+- The smoker's own thermal cutoff stays in the heater circuit as the last line of defence. A
+  resistive (corroded) cabinet connection that reads too cold can't be detected by the firmware.
+
+## Security
+
+Accepted risks (review S5, 2026-12-11). The controller has no authentication:
+
+- **MQTT:** it connects to `MQTT_SERVER` without a username, password or TLS. Any client that can
+  reach the broker can publish to `smoker/<id>/command`: set the cabinet target (up to
+  `MAX_TEMP`), the PID gains, the cook timer, or end the cook.
+- **OTA:** anyone on the LAN can upload new firmware, which then controls the 120 V heater.
+- **Port 80 WebSocket** (`/ws`, used manually): anyone on the LAN can send the same commands.
+
+If that changes, the mitigations are: broker users for the controller and the backend (the backend
+already supports a username and password) with an ACL that limits the controller to its own
+topics; an OTA password (`ArduinoOTA.setPasswordHash()` plus `upload_flags = --auth=…`); and TLS
+on port 8883 (about 40 KB of RAM and 1–2 s per connection, which fits the watchdog).

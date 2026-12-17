@@ -1,10 +1,12 @@
 Reference,Part,Note
 PS1,SM-PLG06-05,
-C1,Capacitor,"1000uF 25V aluminium electrolytic, radial D10.0mm P5.00mm"
-F1,Fuse,"T500mA 125VAC slow-blow, Littelfuse Nano2 453 series"
+C1,Capacitor,"100uF 25V low-ESR aluminium electrolytic, radial D6.3mm P2.50mm"
+C2,Capacitor,"1uF 50V X7R, 0805"
+D1,SMBJ5.0A,"Unidirectional TVS diode, 5.0V standoff, DO-214AA (SMB)"
+F1,37205000001,"T500mA 250VAC slow-blow radial THT fuse, Littelfuse 372 series (TR5, P5.08mm)"
 J1,B4B-XH-A,
 J2,Pin header,"1x02, 2.54 mm, vertical (cabinet thermistor)"
-"J3,J4,J5,J6,J7,J8",Quick-connect tab,"6.35 mm (0.250 in) PCB tab, two legs 5.08 mm apart, 1.6 mm holes"
+"J3,J4,J5,J6,J7,J8",Keystone 1287,"Quick-connect tab 6.35 mm (0.250 in), two legs 5.08 mm apart, 1.6 mm holes; Digi-Key 36-1287-ND"
 PS1 mount,Pin header,"1x03 male 2.54 mm, middle pin removed (AC L/N); not on schematic"
 PS1 mount,Pin header,"1x04 male 2.54 mm, two middle pins removed (V+/V-); not on schematic"
 PS1 mount,Standoff,"M3 x 5 mm (match header spacer height), 4 pcs, with M3 screws; not on schematic"

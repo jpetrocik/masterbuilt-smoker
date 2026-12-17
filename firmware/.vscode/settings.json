@@ -4,5 +4,6 @@
         "array": "cpp",
         "string": "cpp",
         "string_view": "cpp"
-    }
+    },
+    "cmake.sourceDirectory": "/home/john/Development/personal/masterbuilt-smoker/firmware/src/ui"
 }

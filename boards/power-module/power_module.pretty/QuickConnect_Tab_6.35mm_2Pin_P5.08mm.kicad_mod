@@ -40,4 +40,9 @@
 	(pad "1" thru_hole circle (at 0 0) (size 2.5 2.5) (drill 1.6) (layers "*.Cu" "*.Mask") (remove_unused_layers no) (uuid "72b58497-8588-4cbe-8309-c034d0addfb5"))
 	(pad "1" thru_hole circle (at 5.08 0) (size 2.5 2.5) (drill 1.6) (layers "*.Cu" "*.Mask") (remove_unused_layers no) (uuid "69cdd48e-1eab-4fa9-8f6f-3d1ae8bd8c0f"))
 	(embedded_fonts no)
+	(model "${KIPRJMOD}/power_module.3dshapes/Keystone_1287.step"
+		(offset (xyz 2.54 0.4064 -3.81))
+		(scale (xyz 1 1 1))
+		(rotate (xyz -90 0 0))
+	)
 )

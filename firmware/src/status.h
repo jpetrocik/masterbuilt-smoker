@@ -2,29 +2,45 @@
 #define STATUS_H
 
 #include <Arduino.h>
+#include "config.h"
+
+// An abort and why. Reasons: "overTemperature", "cabinetSensor", "reference", "adc".
+struct AbortState
+{
+  bool active = false; // clears only by power-cycling
+  const char *reason = "";
+};
 
 // current state
-struct status_state {
-  double temperature = 0;
+struct status_state
+{
+  // Cabinet. Filtered temperature; NO_TEMPERATURE while there is no reading.
+  double temperature = NO_TEMPERATURE;
   double targetTemperature = 0;
-  double probe1 = 0;
-  double targetProbe1 = 0;
-  bool alarmProbe1 = 0;
-  double probe2 = 0;
-  double targetProbe2 = 0;
-  bool alarmProbe2 = 0;
-  double probe3 = 0;
-  double targetProbe3 = 0;
-  bool alarmProbe3 = 0;
-  double probe4 = 0;
-  double targetProbe4 = 0;
-  bool alarmProbe4 = 0;
-  long cookEndTime = 0;
-  long cookStartTime = 0;
-  double dutyCycle = 0;
-}; 
 
-void status_init();
-char* status_stateJson(status_state *state);
+  // Probes. NO_TEMPERATURE while unplugged (input not OK).
+  double probe[PROBE_COUNT] = {NO_TEMPERATURE, NO_TEMPERATURE, NO_TEMPERATURE, NO_TEMPERATURE};
+  double targetProbe[PROBE_COUNT] = {0};
+  bool alarmProbe[PROBE_COUNT] = {false};
+
+  // Cook: elapsed time since the target went from 0 to non-zero
+  bool cookStarted = false;
+  unsigned long cookStartTime = 0;
+
+  // Cook timer: the cook ends timerDuration ms after timerStart
+  bool timerSet = false;
+  unsigned long timerStart = 0;
+  unsigned long timerDuration = 0;
+
+  double dutyCycle = 0;
+
+  AbortState abort;
+  const char *bootReason = "";
+  bool resumed = false; // this boot resumed a cook (review S1)
+};
+
+unsigned long status_timerRemainingSeconds(const status_state *state, unsigned long now);
+unsigned long status_cookElapsedSeconds(const status_state *state, unsigned long now);
+char *status_stateJson(status_state *state);
 
 #endif

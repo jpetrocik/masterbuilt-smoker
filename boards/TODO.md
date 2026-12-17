@@ -27,7 +27,7 @@ rev 1.3 power module.
 ## Controller (rev 2.4.0)
 
 - [ ] **Review placement and routing** (user). The board may be enlarged if that helps.
-- [x] **Reference designators** (2026-12-11). All 60 at 1.0 mm / 0.15 mm, upright; 33 centred Top or Bottom of the
+- [x] **Reference designators** (2026-12-12). All visible silkscreen references standardized to `0.8 × 0.8 mm` / `0.15 mm` thick (board labels `PROBE 1–4` and `v2.4.0` at `1.0 × 1.0 mm` / `0.15 mm`, header/TP labels at `0.8 mm`), upright; 33 centred Top or Bottom of the
   courtyard at a 0.2 mm gap. Exceptions where Top/Bottom had no room: side or rotated (D1–D3 vertical on the right
   edge, R7/R11 vertical left of the LED resistors, U1, R14, J1, U2, R2, R3, R10, R12, TP1, TP4, TP6) and nearest
   free spot (J3, J5–J8 alike beside the top jack pad, C10, R5, R6, R13, R17, TP3). Re-run `tools/refplace.py` after
@@ -35,11 +35,17 @@ rev 1.3 power module.
 - [x] **TP1–TP6 placed and routed** (user, 2026-12-11). TP1–TP4 = P1–P4 (A1-1, A1-2, A1-3, A2-0), TP5 = CAB (A2-1),
   TP6 = REF (A2-2), TP7 = GND. References re-placed with `tools/refplace.py` (probe groups: capacitor above, series
   resistor below, pull-up above or beside).
-- [x] **Review follow-ups (2026-12-11) applied:** "3V3 ONLY" above J4 with the J4 pin names (3V3 TX RX GND) under it;
-  J2 pin names (OUT 3V3 GND) on top beside the header; bottom-side copies removed. Pin labels 0.8 mm / 0.12 mm (J3 stays
-  condensed to 0.58 mm wide to fit its 2.5 mm pitch). Test points show their function (P1–P4, CAB, REF, GND) on the
-  silkscreen; the TP references moved to F.Fab. U4 tab has a 3×2 grid of GND vias. The B.Cu GND pour covers the
-  whole board. `tools/refplace.py` places the references and treats visible value labels as obstacles.
+- [x] **Review follow-ups (2026-12-11) applied:** J4 pin names (`3V3 TX RX GND`), J2 pin names (`OUT 3V3 GND`),
+  J1 pin names (`BL CS DC RST SDA SCL 3V3 GND`), J3 pin names (`5V TEMP GND HEAT`); bottom-side copies removed.
+  Pin labels 0.8 mm / 0.12 mm (J3 and J1 `RST` condensed to 0.58 mm wide to fit 2.5 mm pitch). Test points show
+  their function (`P1–P4`, `CAB`, `REF`, `GND`) on the silkscreen; the TP references moved to F.Fab. `U4` tab has a
+  3×2 grid of GND vias. The B.Cu GND pour covers the whole board. `tools/refplace.py` places the references and
+  treats visible value labels as obstacles.
+- [x] **Pre-fab review updates (2026-12-12):** `R17` `10k` → `4k7` (`GPIO5` reset pull-down), `R6` `100` → `1k`
+  (blue LED brightness & BOM consolidation), `U4` BOM locked to `AP7361C-33E-13` (do not substitute `-33ER`),
+  `"3V3 ONLY"` removed above `J4`, `J1` Pin 5 `"RS"` → `"RST"`, `"5V"`/`"SCL"`/`"C9"`/`TP3` nudged clear of
+  pads/vias/courtyards, and `Controller.kicad_pro` rule floors restored (`min_clearance = 0.15 mm`,
+  `min_silk_clearance = 0.1 mm`, `min_through_hole_diameter = 0.3 mm`).
 - [ ] **Remaining DRC items (8).** The probe-jack (J5–J8) silkscreen outlines run off the board edge, where the
   jacks overhang it; the fab clips them. Harmless.
 - **Teardrops are off (2026-12-11)** on every pad and via, and in the board-setup defaults, by choice: no real
@@ -48,8 +54,14 @@ rev 1.3 power module.
   0.762 mm (+5V and J3 pin 4 to F1). All vias 0.6/0.3 mm. Exceptions: +3V3 and GND necked to 0.254 mm (0.2 mm
   in a few spots) at the U1/U2 ADS1115 pins, where the tracks run at the 0.5 mm pin pitch; two +3V3 runs next
   to them stay 0.381 mm for clearance.
-- [ ] **PCBWay hole size.** Minimum hole is set to 0.2 mm (the ESP32 footprint's thermal vias). PCBWay's pages
-  disagree on whether holes under 0.3 mm cost extra; check the quote.
+- [x] **PCBWay hole size (2026-12-12).** Bumped `U3` (`ESP32-WROOM-32UE`) 12 thermal via drills from `0.2 mm` to
+  `0.3 mm` in both `smoker.pretty/ESP32-WROOM-32UE.kicad_mod` and `Controller.kicad_pcb`, and raised
+  `min_through_hole_diameter` to `0.3 mm` (standard fab pricing, no small-drill surcharge).
+- **Fabrication & bench notes (2026-12-12):**
+  - Order **green solder mask** so `U1`/`U2` (`ADS1115`, `0.5 mm`-pitch VSSOP-10) retain `0.10 mm` solder-mask dams
+    between pads (matte black/white/blue/red often gang-open the mask).
+  - `J4` (UART) Pin 1 ties directly to `+3V3` (`U4` output): never connect a USB-UART adapter's `3V3` pin while
+    `J3` (`+5V`) is powered, and note that a `50 mA` FTDI `3V3` LDO cannot power ESP32 Wi-Fi TX bursts.
 
 ## Power module (rev 1.3, draft)
 
@@ -64,27 +76,27 @@ rev 1.3 power module.
   joints and the board). Use 4 × M3 standoffs of the same height through the module's 3.2 mm holes so the
   screws carry the load. If the module arrives with pins fitted, desolder them first. Check the total height
   (module up to 18.5 mm plus about 5 mm) against the recess.
-- [ ] **Mounting holes.** The draft moved them to the corners of the larger board (55 × 60.3 mm centre to
-  centre); the steel plate is drilled for the old 40.64 × 40.64 mm square. Decide: re-lay the board around the
-  old hole pattern (the module fits between the hole rows), or drill new holes in the plate.
-- [ ] **Widen +5V and GND to 1.0 mm** during that re-layout. 0.6 mm is already adequate (1 oz copper: about
-  1.6 A for a 10 °C rise, about 3 °C rise at the module's 1 A; about 15 mV drop on the longest GND run at
-  0.5 A), so this is margin only.
-- [ ] **Output parts from the datasheet** (not added yet): C1 47 µF low-ESR (currently 1000 µF 25 V; about
-  100 µF low-ESR would be a reasonable middle), C2 1 µF 50 V ceramic, TVS SMBJ7.0A. The TVS only clamps spikes;
-  its clamp voltage is above the controller regulator's 6 V rating, so it doesn't protect against a sustained
-  over-voltage.
+- [ ] **Mounting holes & bottom clearance.** `H1–H4` remain at the corners of the larger board (`55 × 60.3 mm`
+  centre to centre; steel plate will need matching holes). `/HOT` is curved clear of `H4` (`R = 6.65 mm`,
+  `> 3.5 mm` outside a `Ø 6.0 mm` M3 screw head). Use standoffs tall enough (`≥ 6–8 mm` with trimmed `B.Cu`
+  mains leads, or add an insulating fishpaper/Kapton sheet) to keep bottom-side mains solder joints well clear
+  of the grounded steel plate.
+- [x] **Widen `+5V` and `GND` to `1.0 mm` (2026-12-12).** Both `+5V` and `GND` are now `1.0 mm` wide and
+  re-routed clear of standard metal M3 standoffs around `PS1`'s mounting holes.
+- [x] **Output parts from the datasheet (2026-12-12).** Updated `C1` to `100 µF 25 V` low-ESR radial electrolytic
+  (`D6.3mm P2.50mm`), added `C2 = 1 µF 50 V X7R` (`0805` SMD), and added clamping TVS `D1 = SMBJ5.0A` (`SMB`).
 - [ ] **Temperature.** The module is rated −30 to 70 °C and derates above 55 °C. It sits in a covered recess
   under the smoker; measure that recess with the smoker running. The load (about 1–2 W of 5 W) gives some
   margin.
 
 ### Notes
 
-- Input fuse F1 is T500mA 125 VAC (Littelfuse Nano2 453). The datasheet asks for 0.5 A 250 VAC; 125 VAC is
-  fine on 120 V mains.
-- Heater current (about 6–7 A) flows HOT1 ↔ HOT2 and NEUTRAL1 ↔ NEUTRAL2 through solid copper pours about
-  10 mm wide; 1 oz copper needs about 3 mm for 7 A. 2 oz copper would add margin but isn't needed.
+- Input fuse `F1` is a radial through-hole `TR5` `T500mA 250 VAC` time-lag fuse (`Littelfuse 372` series,
+  `37205000001`, `5.08 mm` pitch), soldered directly (no socket).
+- Heater current (about 6–7 A) flows `HOT1 ↔ HOT2` and `NEUTRAL1 ↔ NEUTRAL2` through solid copper pours on **both
+  `F.Cu` and `B.Cu`**; 1 oz copper is plenty with double-sided pours and mechanically anchors the Faston tabs.
 - The module's underside has bare mains joints and sits flat on the board (2.5 mm pins), so the footprint has
   a top-copper keep-out under its body and the mains tracks only pass under it for the last 2 mm into each pin.
-- `PowerModule.kicad_dru` keeps mains nets 3 mm from low-voltage copper.
+- `PowerModule.kicad_dru` enforces `3 mm` mains-to-LV clearance, `2 mm` mains-to-board-edge clearance, and
+  `4.9 mm` mains-to-`H*` mounting-hole clearance (`PowerModule.kicad_pro` global `min_copper_edge_clearance = 0.5 mm`).
 - The board label stays V1.3 because that revision was never built; bump it if a rev 1.3 board is ever made.

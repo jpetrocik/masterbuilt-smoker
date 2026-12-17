@@ -10,14 +10,13 @@ D3,LED,"Amber, 0805"
 F1,1210L075YR,
 "R1,R2,R3,R5",Resistor,"47k 1% 100ppm, 0805 (probe divider)"
 R4,Resistor,"15k 1% 100ppm, 0805 (cabinet divider)"
-"R8,R12,R17",Resistor,"10k, 0805"
-"R7,R11,R13,R14,R15,R16,R18,R19,R20",Resistor,"1k, 0805"
-"R9,R10",Resistor,"4k7, 0805"
-R6,Resistor,"100 ohm, 0805"
+"R8,R12",Resistor,"10k, 0805"
+"R6,R7,R11,R13,R14,R15,R16,R18,R19,R20",Resistor,"1k, 0805"
+"R9,R10,R17",Resistor,"4k7, 0805"
 Q1,MMBT3904,
 "U1,U2",ADS1115IDGST,
 U3,ESP32-WROOM-32UE-N8,
-U4,AP7361C-33E,
+U4,AP7361C-33E-13,"Do NOT substitute AP7361C-33ER-13 (reversed pinout)"
 "SW1,SW2",Tactile switch,"6x6 mm SMD, PTS645 footprint (SW_SPST_PTS645Sx43SMTR92)"
 J1,B8B-XH-A,
 J2,B3B-XH-A,
