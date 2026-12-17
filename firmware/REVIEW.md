@@ -1,7 +1,7 @@
 # Firmware review (2026-12-11)
 
-Review of the firmware for controller board rev 2.4.0 (KiCad project `boards/controller/Controller`) with
-power module rev 1.3. Hardware facts and the divider design are in `NOTES.md`.
+Review of the firmware for controller board rev 3.0.0 (KiCad project `boards/controller/Controller`) with
+power module rev 2.0.0. Hardware facts and the divider design are in `NOTES.md`.
 
 Board facts used below: probe jacks J5–J8 (PROBE 1–4), ESP32 U3, supply net `+3V3` (made on the
 controller by U4 from the +5V on the cable).

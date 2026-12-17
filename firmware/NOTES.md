@@ -3,7 +3,17 @@
 Design notes for the firmware: hardware facts and the reasoning behind values in `src/config.h`.
 Open work lives in `TODO.md`.
 
-## Thermistor inputs (controller board rev 2.4.0)
+## Versions
+
+Firmware and boards are versioned separately (semver). A board's major version changes only when
+the firmware has to change. The versions are `FW_VERSION` and `BOARD_REV_MAJOR` in `src/config.h`.
+
+| Firmware | Controller board | Power module |
+|---|---|---|
+| 1.x | 2.x | 1.x |
+| 2.x | 3.x | 2.x |
+
+## Thermistor inputs (controller board rev 3.0.0)
 
 ### Circuit
 

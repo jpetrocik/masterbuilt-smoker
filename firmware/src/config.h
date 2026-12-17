@@ -8,6 +8,11 @@
 #error "src/secrets.h is missing: copy src/secrets.h.example to src/secrets.h and fill in the Wi-Fi credentials"
 #endif
 
+// Firmware version, and the controller board major it is built for
+// (compatibility table in NOTES.md)
+#define FW_VERSION "2.0.0"
+#define BOARD_REV_MAJOR 3
+
 #define LCD_SUPPORTED // Comment out to build without the display
 #define OTA_ENABLED
 
@@ -15,7 +20,7 @@
 #define LED_PIN 2 // D1 (blue): connection and abort indicator
 
 // ---------------------------------------------------------------------------
-// Thermistor inputs (controller board rev 2.4.0, see NOTES.md)
+// Thermistor inputs (controller board rev 3.0.0, see NOTES.md)
 // ---------------------------------------------------------------------------
 
 #define ADS1_ADDRESS 0x48

@@ -3,7 +3,7 @@
 //
 // Pins are unchanged from the old User_Setup.h for now; review B6 (skipped)
 // will change TFT_RST to 14, add TFT_BL 27 / TFT_BACKLIGHT_ON HIGH and set
-// TFT_MISO to -1 to match board rev 2.4.0.
+// TFT_MISO to -1 to match board rev 3.0.0.
 
 #define USER_SETUP_INFO "smoker tft_setup.h"
 
