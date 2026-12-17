@@ -5,7 +5,7 @@ export interface SmokerState {
 }
 
 export interface SmokerTelemetryPayload {
-  smokerTemperature: number;
+  smokerTemperature: number | null; // null while the cabinet has no reading
   smokerTarget: number;
   cookTimer: number;
   cookTime?: number;
@@ -27,7 +27,7 @@ export interface SmokerTelemetryPayload {
 export interface SmokerTelemetryData {
   smokerId: string;
   timestamp: number;
-  smokerTemperature: number;
+  smokerTemperature: number | null; // null while the cabinet has no reading
   smokerTarget: number;
   cookTimer: number;
   cookTime?: number;
