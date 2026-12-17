@@ -10,7 +10,7 @@
 	(title_block
 		(title "Smoker Controller")
 		(date "2026-12-10")
-		(rev "2.4.0")
+		(rev "3.0.0")
 		(comment 1 "Converted from EasyEDA V2.2.1 to KiCad 10")
 	)
 	(layers
@@ -14035,7 +14035,7 @@
 			)
 		)
 	)
-	(gr_text "v2.4.0"
+	(gr_text "v3.0.0"
 		(at 121.8 119.6 0)
 		(layer "F.SilkS")
 		(uuid "97524128-c2e9-4e81-b269-1af458ed4702")
@@ -14091,7 +14091,7 @@
 			)
 		)
 	)
-	(gr_text "Smoker Controller v2.4.0"
+	(gr_text "Smoker Controller v3.0.0"
 		(at 164.45 123.4976 0)
 		(layer "B.SilkS")
 		(uuid "71ee0bf5-7361-42b9-a2e7-0d76b364274f")

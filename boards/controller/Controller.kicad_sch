@@ -7,7 +7,7 @@
 	(title_block
 		(title "MasterBuilt Smoker Controller")
 		(date "2026-12-10")
-		(rev "2.4.0")
+		(rev "3.0.0")
 		(company "John Petrocik")
 	)
 	(lib_symbols

@@ -2,8 +2,8 @@
 
 **Date:** 2026-12-11  
 **Scope:**
-- `boards/power-module` — **Smoker Power Module Rev 1.3** (`PowerModule.kicad_sch`, `PowerModule.kicad_pcb`, `bom.csv`)
-- `boards/controller` — **MasterBuilt Smoker Controller Rev 2.4.0** (`Controller.kicad_sch`, `Controller.kicad_pcb`, `bom.csv`)
+- `boards/power-module` — **Smoker Power Module Rev 2.0.0** (`PowerModule.kicad_sch`, `PowerModule.kicad_pcb`, `bom.csv`)
+- `boards/controller` — **MasterBuilt Smoker Controller Rev 3.0.0** (`Controller.kicad_sch`, `Controller.kicad_pcb`, `bom.csv`)
 - `firmware/` — **ESP32 Firmware Compatibility** (`src/`, `platformio.ini`, `TODO.md`, `NOTES.md`)
 
 **Workflow:** Review items one at a time (`Item 1` → `Item 16`). No schematic, PCB, BOM, or firmware files will be modified until all items have been reviewed. Skipped items remain `OPEN (SKIPPED)` so we can circle back.

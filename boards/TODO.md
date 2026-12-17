@@ -1,12 +1,12 @@
 # Boards TODO
 
 Outstanding actions and notes for the two KiCad projects: the controller (`controller/Controller.kicad_pro`,
-rev 2.4.0) and the power module (`power-module/PowerModule.kicad_pro`, rev 1.3, not built yet). Firmware
+rev 3.0.0) and the power module (`power-module/PowerModule.kicad_pro`, rev 2.0.0, not built yet). Firmware
 changes that follow from the boards are in `../firmware/TODO.md`.
 
-The two boards must be used as a pair: controller rev 2.4.0 and later needs power module rev 1.3 and later
+The two boards must be used as a pair: controller rev 3.0.0 and later needs power module rev 2.0.0 and later
 (the cable now carries +5V and the controller regulates 3.3 V). Don't connect an older controller to a
-rev 1.3 power module.
+rev 2.0.0 power module.
 
 ## Both boards
 
@@ -24,10 +24,10 @@ rev 1.3 power module.
   `.kicad_prl` files. Untick them in Appearance → Layers if the view is too busy; this doesn't affect the
   fabricated board.
 
-## Controller (rev 2.4.0)
+## Controller (rev 3.0.0)
 
 - [ ] **Review placement and routing** (user). The board may be enlarged if that helps.
-- [x] **Reference designators** (2026-12-12). All visible silkscreen references standardized to `0.8 × 0.8 mm` / `0.15 mm` thick (board labels `PROBE 1–4` and `v2.4.0` at `1.0 × 1.0 mm` / `0.15 mm`, header/TP labels at `0.8 mm`), upright; 33 centred Top or Bottom of the
+- [x] **Reference designators** (2026-12-12). All visible silkscreen references standardized to `0.8 × 0.8 mm` / `0.15 mm` thick (board labels `PROBE 1–4` and `v3.0.0` at `1.0 × 1.0 mm` / `0.15 mm`, header/TP labels at `0.8 mm`), upright; 33 centred Top or Bottom of the
   courtyard at a 0.2 mm gap. Exceptions where Top/Bottom had no room: side or rotated (D1–D3 vertical on the right
   edge, R7/R11 vertical left of the LED resistors, U1, R14, J1, U2, R2, R3, R10, R12, TP1, TP4, TP6) and nearest
   free spot (J3, J5–J8 alike beside the top jack pad, C10, R5, R6, R13, R17, TP3). Re-run `tools/refplace.py` after
@@ -63,7 +63,7 @@ rev 1.3 power module.
   - `J4` (UART) Pin 1 ties directly to `+3V3` (`U4` output): never connect a USB-UART adapter's `3V3` pin while
     `J3` (`+5V`) is powered, and note that a `50 mA` FTDI `3V3` LDO cannot power ESP32 Wi-Fi TX bursts.
 
-## Power module (rev 1.3, draft)
+## Power module (rev 2.0.0, draft)
 
 - [ ] **Confirm the SM-PLG06-05 when it arrives.** The footprint (`power_module:Converter_ACDC_SM-PLG06-05_THT`)
   is drawn from the Amazon datasheet images in `power-module/datasheets/SM-PL06-05/`: AC L/N 5.08 mm apart on
@@ -99,4 +99,4 @@ rev 1.3 power module.
   a top-copper keep-out under its body and the mains tracks only pass under it for the last 2 mm into each pin.
 - `PowerModule.kicad_dru` enforces `3 mm` mains-to-LV clearance, `2 mm` mains-to-board-edge clearance, and
   `4.9 mm` mains-to-`H*` mounting-hole clearance (`PowerModule.kicad_pro` global `min_copper_edge_clearance = 0.5 mm`).
-- The board label stays V1.3 because that revision was never built; bump it if a rev 1.3 board is ever made.
+- The board label is V2.0.0: renumbered from 1.3 (never built) because it is incompatible with older controllers.
