@@ -1,0 +1,4 @@
+(fp_lib_table
+	(version 7)
+	(lib (name "power_module") (type "KiCad") (uri "${KIPRJMOD}/power_module.pretty") (options "") (descr "Power-module parts with no KiCad stock footprint"))
+)
