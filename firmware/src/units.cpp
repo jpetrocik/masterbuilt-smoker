@@ -1,21 +1,21 @@
+#include <math.h>
 #include "config.h"
+#include "units.h"
 
-int units_toLocalTemperature(double value)
+int units_toLocalTemperature(double celsius)
 {
-#ifndef FERINHEIT
-    return value;
-#endif
-#ifdef FERINHEIT
-    return value * 1.8 + 32;
+#ifdef FAHRENHEIT
+  return lround(celsius * 1.8 + 32);
+#else
+  return lround(celsius);
 #endif
 }
 
-double units_fromLocalTemperature(double value)
+double units_fromLocalTemperature(double localTemperature)
 {
-#ifndef FERINHEIT
-  return value;
-#endif
-#ifdef FERINHEIT
-  return (value - 32) / 1.8;
+#ifdef FAHRENHEIT
+  return (localTemperature - 32) / 1.8;
+#else
+  return localTemperature;
 #endif
 }

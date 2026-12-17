@@ -3,25 +3,12 @@
 
 #include "status.h"
 
-enum CommandAction
-{
-    TEMP,
-    COOKTIME,
-    KP,
-    KD,
-    KI,
-    WIFI_CONNECTED,
-    WIFI_DISCONNECTED,
-    PROBE1_LABEL,
-    PROBE2_LABEL,
-    PROBE3_LABEL,
-    PROBE4_LABEL,
-};
+typedef void (*CommandEventHandler)(char *data);
 
-typedef void (*CommandEventHandler)(char* data);
-
+// commandEventHandler receives the internal "wifiConnected" and
+// "wifiDisconnected" events, on the loop task.
 void ws_init(status_state *state, CommandEventHandler commandEventHandler);
-void ws_loop(long now);
-
+void ws_loop(unsigned long now);
+bool ws_wifiConnected();
 
 #endif // SERVER_H

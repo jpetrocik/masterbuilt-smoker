@@ -3,25 +3,26 @@
 #ifdef DEBUG_PROBE
 #include <Arduino.h>
 #include <ArduinoJson.h>
-#include <mqtt.h>
+#include "mqtt.h"
 
-JsonDocument deubg_Json;
-char debug_jsonBuffer[128];
+JsonDocument debug_Json;
+char debug_jsonBuffer[192];
 
 #ifdef MQTT_ENABLED
 char mqtt_debugTopic[25] = "";
 #endif
 
-void debug_sendProbeDebug(int deviceNumber, int input, uint32_t resistance, uint32_t voltage, double temperature)
+void debug_sendProbeDebug(int deviceNumber, int input, float volts, float ohms, int state, double temperature)
 {
 
-    deubg_Json.clear();
-    deubg_Json["device"] = deviceNumber;
-    deubg_Json["input"] = input;
-    deubg_Json["resistance"] = resistance;
-    deubg_Json["voltage"] = voltage;
-    deubg_Json["temperature"] = temperature;
-    serializeJson(deubg_Json, debug_jsonBuffer, 127);
+    debug_Json.clear();
+    debug_Json["device"] = deviceNumber;
+    debug_Json["input"] = input;
+    debug_Json["volts"] = volts;
+    debug_Json["ohms"] = ohms;
+    debug_Json["state"] = state;
+    debug_Json["temperature"] = temperature;
+    serializeJson(debug_Json, debug_jsonBuffer, sizeof(debug_jsonBuffer));
 
     Serial.println(debug_jsonBuffer);
 
@@ -38,11 +39,11 @@ void debug_sendProbeDebug(int deviceNumber, int input, uint32_t resistance, uint
 void debug_sendPidSettings(double kp, double ki, double kd)
 {
 
-    deubg_Json.clear();
-    deubg_Json["kp"] = kp;
-    deubg_Json["ki"] = ki;
-    deubg_Json["kd"] = kd;
-    serializeJson(deubg_Json, debug_jsonBuffer, 127);
+    debug_Json.clear();
+    debug_Json["kp"] = kp;
+    debug_Json["ki"] = ki;
+    debug_Json["kd"] = kd;
+    serializeJson(debug_Json, debug_jsonBuffer, sizeof(debug_jsonBuffer));
 
     Serial.println(debug_jsonBuffer);
 
