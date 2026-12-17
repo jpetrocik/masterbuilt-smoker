@@ -38,7 +38,7 @@ function evaluateAndSend(smokerTelemetryData: SmokerTelemetryData): void {
   // --- Check Smoker Temperature ---
   if (smokerTarget > 0) {
     const lock = getAndUpdateSmokerTemperatureNotificationLock(smokerId, smokerTarget);
-    if (!lock.notified && smokerTemperature !== null && smokerTemperature >= smokerTarget) {
+    if (!lock.notified && smokerTemperature >= smokerTarget) {
       const tokens = getTokensForSmoker(smokerId);
       if (tokens.length > 0) {
         sendNotification(tokens, 'Smoker Ready!', `Smoker has reached ${smokerTarget}°F.`);

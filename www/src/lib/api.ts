@@ -8,7 +8,7 @@ export interface Smoker {
 }
 
 export interface TelemetryData {
-  smokerTemperature: number | null; // null while the cabinet has no reading
+  smokerTemperature: number;
   smokerTarget: number;
   cookTimer: number;
   cookTime?: number;
