@@ -86,15 +86,11 @@ void readSensors()
   sensors_read();
 
   // Cabinet: an open or failed cabinet sensor or reference is a fault.
-  // INPUT_STARTING is not: it ends within SENSOR_ERROR_LIMIT samples, as OK or ERROR.
+  // INPUT_STARTING is not: it ends within SENSOR_ERROR_LIMIT samples, as OK, OPEN or ERROR.
+  // OPEN and ERROR both need SENSOR_ERROR_LIMIT bad samples in a row, so a brief
+  // connector dropout does not abort.
   InputState cabinet = sensors_state(INPUT_CABINET);
   InputState reference = sensors_state(INPUT_REFERENCE);
-  // TODO A single open cabinet sample aborts (open is not debounced, unlike
-  // INPUT_ERROR, which needs SENSOR_ERROR_LIMIT samples). Open means V/Vcc >= 0.98,
-  // which heater or relay noise should not reach, so it should only be an unplugged
-  // sensor or a broken wire. If aborts show up in real use with the sensor
-  // connected, suspect a loose cabinet connector that drops out briefly; the fix
-  // is then to count cabinet open samples toward errorCount like INPUT_ERROR.
   if (!currentSmokerState.abort.active)
   {
     // The reference first: a bad +3V3 also leaves the cabinet unread
@@ -191,10 +187,11 @@ void handleCommandEvent(char *data)
 
   if (strncmp(data, "setTemp=", 8) == 0)
   {
-    int requestedTemp = atoi(&data[8]);
+    char *end;
+    long requestedTemp = strtol(&data[8], &end, 10);
 
-    // 0 turns the smoker off
-    if (requestedTemp == 0)
+    // 0 turns the smoker off; so does anything that isn't a whole integer, to fail safe
+    if (end == &data[8] || *end != '\0' || requestedTemp == 0)
     {
       endCook();
       return;

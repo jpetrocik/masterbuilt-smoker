@@ -13,7 +13,7 @@ enum SensorType : uint8_t
 
 enum InputState : uint8_t
 {
-  INPUT_STARTING, // no OK sample yet and fewer than SENSOR_ERROR_LIMIT errors since boot
+  INPUT_STARTING, // no OK sample yet and fewer than SENSOR_ERROR_LIMIT open or error samples since boot
   INPUT_OK,
   INPUT_OPEN,     // sensor unplugged or wire broken (V/Vcc >= SENSOR_OPEN_RATIO)
   INPUT_ERROR

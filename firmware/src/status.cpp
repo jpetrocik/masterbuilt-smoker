@@ -40,7 +40,8 @@ char *status_stateJson(status_state *state)
   {
     status_statusJson["smokerTemperature"] = nullptr;
   }
-  status_statusJson["smokerTarget"] = units_toLocalTemperature(state->targetTemperature);
+  // 0 means no target: sent as 0, not converted (0 °C would be sent as 32 °F)
+  status_statusJson["smokerTarget"] = state->targetTemperature > 0 ? units_toLocalTemperature(state->targetTemperature) : 0;
   status_statusJson["cookTimer"] = status_timerRemainingSeconds(state, now);
   status_statusJson["cookTime"] = status_cookElapsedSeconds(state, now);
   status_statusJson["dutyCycle"] = state->dutyCycle;
@@ -54,7 +55,7 @@ char *status_stateJson(status_state *state)
     }
 
     snprintf(key, sizeof(key), "probe%dTarget", i + 1);
-    status_statusJson[key] = units_toLocalTemperature(state->targetProbe[i]);
+    status_statusJson[key] = state->targetProbe[i] > 0 ? units_toLocalTemperature(state->targetProbe[i]) : 0;
 
     snprintf(key, sizeof(key), "probe%dAlarm", i + 1);
     status_statusJson[key] = state->alarmProbe[i];

@@ -102,8 +102,8 @@ The S2 implementation had grown too much state (per-input debounce, a 10 s recov
 S2's fault handling and the S2/S3 parts of the implementation notes above. Current behaviour is in
 `NOTES.md` ("How the firmware reads them", "Safety behaviour").
 
-- **Input state** (`sensors_update()`): OK at once on an OK sample; OPEN at once on an open
-  sample; ERROR after `SENSOR_ERROR_LIMIT` (3) short or ADC error samples in a row. `errorCount`
+- **Input state** (`sensors_update()`): OK at once on an OK sample; OPEN or ERROR after
+  `SENSOR_ERROR_LIMIT` (3) open, short or ADC error samples in a row, after the last one. `errorCount`
   resets only on an OK sample while already OK.
 - **EMA on temperature, not volts:** inputs keep the raw volts of their last OK sample (no filter,
   +3V3 included); `readSensors()` applies the EMA to the cabinet and probe temperatures, seeded
@@ -112,8 +112,8 @@ S2's fault handling and the S2/S3 parts of the implementation notes above. Curre
 - **Cabinet fault = abort, no recovery:** cabinet OPEN or ERROR, or +3V3 ERROR, sets `aborting`;
   `INPUT_STARTING` is not a fault. `loop()` handles every abort in one place (`endCook()`, then
   `aborted`), including the ADC start failure and the `ABORT_TEMP` check, which moved into
-  `readSensors()`. One open cabinet sample aborts; a TODO in `readSensors()` records this in case
-  aborts show up in real use.
+  `readSensors()`. Open is debounced like ERROR, so a brief cabinet connector dropout does not
+  abort.
 - **No reading yet:** `temperature` starts as `NO_TEMPERATURE` (-1000 °C). The PID runs only when
   the target is above 0 and `temperature > NO_TEMPERATURE`; the LCD shows `---°` and the status
   sends `"smokerTemperature": null` until then (always present; probes are still left out). `Err°` is gone. Probes use the same value while

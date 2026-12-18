@@ -112,7 +112,8 @@ static InputState sensors_classifyThermistor(bool sampled, float volts, float re
 
 // Updates the channel from one classified sample. An OK sample's volts are
 // kept as they are (the temperature is filtered in readSensors()). Open takes
-// effect at once; other errors need SENSOR_ERROR_LIMIT samples.
+// effect at once; an open or error sample needs SENSOR_ERROR_LIMIT in a row, and the
+// state then takes the kind of the last one.
 static void sensors_update(SensorChannel &channel, InputState sampleState, float volts)
 {
   switch (sampleState)
@@ -126,14 +127,11 @@ static void sensors_update(SensorChannel &channel, InputState sampleState, float
     channel.volts = volts;
     channel.state = INPUT_OK;
     break;
-  case INPUT_OPEN:
-    channel.state = INPUT_OPEN;
-    break;
   default:
     channel.errorCount++;
     if (channel.errorCount >= SENSOR_ERROR_LIMIT)
     {
-      channel.state = INPUT_ERROR;
+      channel.state = sampleState;
     }
     break;
   }

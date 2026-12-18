@@ -101,8 +101,8 @@ The code is in `src/sensors.cpp`; the input table and the thresholds are in `src
 - Each raw sample is classified by V/Vcc: **open** at ≥ 0.98, **short** at ≤ 0.01, otherwise
   **OK**. +3V3 itself must be within 3.13–3.47 V, or every input counts as an ADC error.
 - If the +3V3 sample is bad, the thermistors are not sampled that cycle.
-- An OK sample makes the input OK at once. An open sample makes it OPEN at once (not debounced).
-  A short or ADC error sample needs 3 in a row (`SENSOR_ERROR_LIMIT`, 1.5 s) to make it ERROR;
+- An OK sample makes the input OK at once. Open, short and ADC error samples count together:
+  3 in a row (`SENSOR_ERROR_LIMIT`, 1.5 s) make the input OPEN or ERROR, after the last one;
   until then the input keeps its state and the volts of its last OK sample.
 - Volts are not filtered. The last OK sample is converted with `Rt = Rs · V / (Vcc − V)` and
   Steinhart–Hart, using the last OK +3V3 sample as Vcc. `readSensors()` then filters the
@@ -112,7 +112,8 @@ The code is in `src/sensors.cpp`; the input table and the thresholds are in `src
   Without a reading (before the first OK sample, or once the input is not OK) `temperature` is
   `NO_TEMPERATURE`:
   no PID, no ABORT check, the LCD shows `---°` and the status sends `"smokerTemperature": null`.
-  Start-up ends within 3 samples, as OK or as an abort.
+  Start-up ends within 3 samples, as OK or as an abort. A brief cabinet connector dropout
+  (under 3 samples) does not abort.
 - **Probes:** open means unplugged, which is normal; short and ADC error are treated the same.
   An unplugged probe is left out of the status and its alarm is off; its target is kept.
 
