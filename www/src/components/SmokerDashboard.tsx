@@ -429,15 +429,10 @@ export const SmokerDashboard: React.FC = () => {
               <div className="text-zinc-300 text-sm font-semibold mb-2 self-start w-full truncate">
                 {probe.label}
               </div>
-              {isUnplugged ? (
-                <div className="text-2xl font-semibold text-zinc-500 h-12 flex items-center">
-                  Unplugged
-                </div>
-              ) : (
-                <div className="text-5xl font-bold text-orange-500 [text-shadow:0_0_20px_rgba(249,115,22,0.6)]">
-                  {formatTemp(probe.temperature)}°
-                </div>
-              )}
+              {/* null means unplugged; any reading, 0° included, shows its number */}
+              <div className={cn("text-5xl font-bold", isUnplugged ? "text-zinc-500" : "text-orange-500 [text-shadow:0_0_20px_rgba(249,115,22,0.6)]")}>
+                {probe.temperature === null ? '--' : Math.round(probe.temperature)}°
+              </div>
               <div className="text-zinc-500 text-lg mt-1">
                 {formatTemp(probe.target)}°
               </div>
