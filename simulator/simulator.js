@@ -1,12 +1,13 @@
 const mqtt = require('mqtt');
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
 
 // Load configuration
 const configPath = path.join(__dirname, 'config.json');
 const config = JSON.parse(fs.readFileSync(configPath, 'utf8'));
 
-// Default values
+// Command-line overrides
 const args = process.argv.slice(2);
 let smokerIdArgValue = null;
 let activeProbesArgValue = null;
@@ -25,62 +26,75 @@ for (let i = 0; i < args.length; i++) {
   }
 }
 
+const PROBE_COUNT = 4;
 
 const smokerId = smokerIdArgValue ? smokerIdArgValue : config.smokerId || 'smoker123';
 const mqttBroker = config.mqttBroker || 'mqtt://localhost:1883';
 const publishInterval = config.publishInterval || 5000;
-let activeProbes = config.activeProbes || 4;
-if (activeProbesArgValue) {
+const unit = config.unit === 'C' ? 'C' : 'F';
+// Probes 1..activeProbes are plugged in; the others are unplugged (temperature null)
+let activeProbes = config.activeProbes ?? PROBE_COUNT;
+if (activeProbesArgValue !== null) {
   const parsedProbes = parseInt(activeProbesArgValue, 10);
-  if (!isNaN(parsedProbes) && parsedProbes >= 1 && parsedProbes <= 4) {
+  if (!isNaN(parsedProbes) && parsedProbes >= 0 && parsedProbes <= PROBE_COUNT) {
     activeProbes = parsedProbes;
   } else {
     console.warn(`Invalid value for --probes. Using default or config value (${activeProbes}).`);
   }
 }
+// The cabinet can't heat past this (display unit); set it below the target to
+// simulate a smoker that cannot reach its target. null: no limit.
+const maxCabinetTemp = config.maxCabinetTemp ?? null;
+const cannotReachTargetMs = (config.cannotReachTargetMinutes ?? 30) * 60 * 1000;
+
+// Firmware limits (firmware/src/config.h), in °C
+const MIN_TEMP = 23.9; // 75 F, lowest accepted cabinet target
+const MAX_TEMP = 135.0; // 275 F, highest accepted cabinet target
+const MIN_PROBE_TARGET = 23.9; // 75 F
+const MAX_PROBE_TARGET = 107.2; // 225 F
+const CANNOT_REACH_TARGET_DUTY = 0.99;
+const PROBE_LABEL_LENGTH = 12; // bytes
 
 // MQTT Topics
 const presenceTopic = `smoker/${smokerId}/presence`;
 const statusTopic = `smoker/${smokerId}/status`;
-const commandTopic = `smoker/${smokerId}/command`;
+const commandTopic = `smoker/${smokerId}/command`; // legacy: setKey=value
+const setTopicPrefix = `smoker/${smokerId}/set/`;
+const setTopic = `${setTopicPrefix}+`;
 
-// Simulator State
-let state = {
-  temperature: 75.0,
-  targetTemperature: 0.0,
-  cookTimer: 0, // countdown in seconds
-  cookTime: 0, // elapsed time in seconds (simulated)
-  dutyCycle: 0.0,
-  smokerNextIncrementTime: 0,
-  probeNextIncrementTime: [0, 0, 0, 0],
-  probes: [
-    { current: 75.0, target: 0.0, alarm: false },
-    { current: 75.0, target: 0.0, alarm: false },
-    { current: 75.0, target: 0.0, alarm: false },
-    { current: 75.0, target: 0.0, alarm: false }
-  ]
-};
-
-// Initialize probes based on activeProbes config
-function initializeProbes() {
-  state.smokerNextIncrementTime = 0;
-  for (let i = 0; i < 4; i++) {
-    if (i < activeProbes) {
-      // Probe is plugged in - start at 75°F
-      state.probes[i].current = 75.0;
-      state.probeNextIncrementTime[i] = 0; //Date.now() + ((Math.floor(Math.random() * (8 - 5 + 1)) + 5) * 60 * 1000);
-    } else {
-      // Probe is not plugged in - set to 0.0 (simulates missing probe)
-      state.probes[i].current = 0.0;
-      state.probeNextIncrementTime[i] = 0;
-    }
-    state.probes[i].target = 0.0;
-    state.probes[i].alarm = false;
-  }
+// Whole display degrees, like the firmware's units_toLocalTemperature()
+function toLocalTemperature(celsius) {
+  return Math.round(unit === 'F' ? celsius * 1.8 + 32 : celsius);
 }
 
-// Initialize probes based on activeProbes config
-initializeProbes();
+const AMBIENT = toLocalTemperature(MIN_TEMP);
+
+// Simulator state. Temperatures are in the display unit.
+const state = {
+  temperature: AMBIENT,
+  targetTemperature: 0, // 0 = off
+  cookStarted: false,
+  cookStartTime: 0,
+  timerSet: false,
+  timerStart: 0,
+  timerDurationMs: 0,
+  dutyCycle: 0,
+  cannotReachTarget: false,
+  fullPowerSince: 0,
+  smokerNextIncrementTime: 0,
+  tuning: { kp: null, ki: null, kd: null },
+  probes: []
+};
+
+for (let i = 0; i < PROBE_COUNT; i++) {
+  state.probes.push({
+    current: i < activeProbes ? AMBIENT : null, // null: unplugged
+    target: 0,
+    alarm: false,
+    label: `Probe ${i + 1}`,
+    nextIncrementTime: 0
+  });
+}
 
 // Connect to MQTT broker
 const client = mqtt.connect(mqttBroker, {
@@ -94,9 +108,11 @@ const client = mqtt.connect(mqttBroker, {
   reconnectPeriod: 5000
 });
 
+let publishTimer = null;
+
 client.on('connect', () => {
   console.log('Connected to MQTT broker');
-  
+
   // Publish birth message
   client.publish(presenceTopic, 'online', { qos: 1, retain: true }, (err) => {
     if (err) {
@@ -105,25 +121,27 @@ client.on('connect', () => {
       console.log(`Published birth message to ${presenceTopic}: online`);
     }
   });
-  
-  // Subscribe to command topic
-  client.subscribe(commandTopic, { qos: 1 }, (err) => {
+
+  client.subscribe([setTopic, commandTopic], { qos: 1 }, (err) => {
     if (err) {
-      console.error('Failed to subscribe to command topic:', err);
+      console.error('Failed to subscribe to command topics:', err);
     } else {
-      console.log(`Subscribed to ${commandTopic}`);
+      console.log(`Subscribed to ${setTopic} and ${commandTopic}`);
     }
   });
-  
-  // Start telemetry publishing
-  setInterval(publishTelemetry, publishInterval);
+
+  // Start telemetry publishing (once, not again on every reconnect)
+  if (!publishTimer) {
+    publishTimer = setInterval(publishTelemetry, publishInterval);
+  }
 });
 
 client.on('message', (topic, message) => {
-  if (topic === commandTopic) {
-    const command = message.toString();
-    console.log(`Received command: ${command}`);
-    handleCommand(command);
+  const payload = message.toString();
+  if (topic.startsWith(setTopicPrefix)) {
+    handleCommand(topic.slice(setTopicPrefix.length), payload);
+  } else if (topic === commandTopic) {
+    handleLegacyCommand(payload);
   }
 });
 
@@ -135,170 +153,248 @@ client.on('disconnect', () => {
   console.log('Disconnected from MQTT broker');
 });
 
-// Handle incoming commands
-function handleCommand(command) {
-  try {
-    // Parse setTemp command (sets smoker target temperature)
-    if (command.startsWith('setTemp=')) {
-      const newTargetTemp = parseInt(command.split('=')[1], 10);
-      const MIN_TEMP = 37.0;
-      const oldTargetTemp = state.targetTemperature;
-      
-      // Update target temperature
-      state.targetTemperature = newTargetTemp;
+// A whole integer and nothing else, or null
+function parseWholeNumber(text) {
+  return /^[+-]?\d+$/.test(text) ? parseInt(text, 10) : null;
+}
 
-      // Handle cook time based on firmware logic:
-      // When setting temp to 0, stop cook timer and cancel scheduled shutdown
-      if (newTargetTemp === 0) {
-        state.cookTime = 0;
-        state.cookTimer = 0;
-        state.dutyCycle = 0;
-        state.smokerNextIncrementTime = 0;
-        console.log(`Smoker turned OFF (target temp set to 0)`);
-      }
-      // When setting temp from 0 to non-zero, start cook time
-      else if (oldTargetTemp <= MIN_TEMP) {
-        // Start cook time tracking (simulated as elapsed time starts from 0)
-        state.cookTime = 0;
-        state.smokerNextIncrementTime = Date.now() + (1 * 60 * 1000);
-        console.log(`Smoker turned ON (target temp: ${newTargetTemp}°)`);
-      }
-      // When setting temp from non-zero to non-zero, do nothing (continue cooking)
+// A finite decimal number and nothing else, or null
+function parseDecimal(text) {
+  const number = Number(text);
+  return text.trim() !== '' && Number.isFinite(number) ? number : null;
+}
 
-      console.log(`Set smoker target temperature: ${newTargetTemp}°`);
-    }
-    
-    // Parse setCookTime command
-    else if (command.startsWith('setCookTime=')) {
-      const minutes = parseInt(command.split('=')[1], 10);
-      state.cookTimer = minutes * 60; // Convert to seconds
-      console.log(`Set cook timer: ${minutes} minutes (${state.cookTimer} seconds)`);
-    }
-    
-    // Parse setProbeXTarget command
-    const probeTargetMatch = command.match(/setProbe(\d)Target=(\d+)/);
-    if (probeTargetMatch) {
-      const probeIndex = parseInt(probeTargetMatch[1], 10) - 1;
-      const targetTemp = parseInt(probeTargetMatch[2], 10);
-      if (probeIndex >= 0 && probeIndex < 4) {
-        state.probes[probeIndex].target = targetTemp;
-        // if (targetTemp > state.probes[probeIndex].current) {
-        //   state.probeNextIncrementTime[probeIndex] = Date.now() + ((Math.floor(Math.random() * (8 - 5 + 1)) + 5) * 60 * 1000);
-        // }
-        console.log(`Set probe ${probeIndex + 1} target: ${targetTemp}°`);
-      }
-    }
-    
-    // Parse setProbeXLabel command (for compatibility, though not used in state)
-    const probeLabelMatch = command.match(/setProbe(\d)Label=(.+)/);
-    if (probeLabelMatch) {
-      const probeIndex = parseInt(probeLabelMatch[1], 10) - 1;
-      const label = probeLabelMatch[2];
-      console.log(`Set probe ${probeIndex + 1} label: ${label}`);
-    }
-  } catch (err) {
-    console.error('Error parsing command:', err);
+// A display-unit temperature within minCelsius..maxCelsius, compared in whole display degrees
+function inLocalRange(localTemperature, minCelsius, maxCelsius) {
+  return localTemperature >= toLocalTemperature(minCelsius) && localTemperature <= toLocalTemperature(maxCelsius);
+}
+
+function endCook() {
+  state.targetTemperature = 0;
+  state.cannotReachTarget = false;
+  state.dutyCycle = 0;
+  state.cookStarted = false;
+  state.timerSet = false;
+}
+
+// targetTemp: 0 or anything that isn't a whole integer ends the cook; out of range is ignored
+function setTargetTemperature(value) {
+  const requestedTemp = parseWholeNumber(value);
+  if (requestedTemp === null || requestedTemp === 0) {
+    endCook();
+    console.log('Smoker turned OFF');
+    return;
+  }
+  if (!inLocalRange(requestedTemp, MIN_TEMP, MAX_TEMP)) {
+    console.log(`Target ${requestedTemp}°${unit} out of range, ignored`);
+    return;
+  }
+
+  const now = Date.now();
+  // Starting from off starts the cook time; the cabinet starts heating a minute later
+  if (state.targetTemperature === 0) {
+    state.cookStarted = true;
+    state.cookStartTime = now;
+    state.smokerNextIncrementTime = now + 60 * 1000;
+    console.log('Smoker turned ON');
+  }
+  // A new target restarts the can't-reach-target wait
+  if (requestedTemp !== state.targetTemperature) {
+    state.cannotReachTarget = false;
+    state.fullPowerSince = now;
+  }
+  state.targetTemperature = requestedTemp;
+  console.log(`Set smoker target temperature: ${requestedTemp}°${unit}`);
+}
+
+// cookTime: whole minutes from now; 0 ends the cook; negative counts as 0
+function setCookTime(value) {
+  const minutes = parseWholeNumber(value);
+  if (minutes === null) {
+    return;
+  }
+  state.timerSet = true;
+  state.timerStart = Date.now();
+  state.timerDurationMs = Math.max(0, minutes) * 60 * 1000;
+  console.log(`Set cook timer: ${Math.max(0, minutes)} minutes`);
+}
+
+// probeNTarget: MIN_PROBE_TARGET..MAX_PROBE_TARGET in the display unit; 0 clears it
+function setProbeTarget(probe, value) {
+  const requestedTemp = parseWholeNumber(value);
+  if (requestedTemp === null) {
+    return;
+  }
+  if (requestedTemp === 0 || inLocalRange(requestedTemp, MIN_PROBE_TARGET, MAX_PROBE_TARGET)) {
+    state.probes[probe].target = requestedTemp;
+    console.log(`Set probe ${probe + 1} target: ${requestedTemp}°${unit}`);
   }
 }
 
-// Generate telemetry using random walk
-function generateTelemetry() {
-  const MIN_TEMP = 37.0; // Same as firmware
-  const smokerIsOn = state.targetTemperature > MIN_TEMP;
-  
-  // Only update temperatures and cook time when smoker is ON
-  if (smokerIsOn) {
-    // Smoker temperature increment
-    if (state.temperature < state.targetTemperature && Date.now() >= state.smokerNextIncrementTime) {
-      state.temperature = Math.min(state.targetTemperature, state.temperature + 1.0);
-      state.smokerNextIncrementTime = Date.now() + (30 * 1000); // Next increment in 30 seconds
-    }
+// probeNLabel: truncated to PROBE_LABEL_LENGTH bytes, on a UTF-8 character boundary
+function setProbeLabel(probe, value) {
+  const bytes = Buffer.from(value, 'utf8');
+  let length = Math.min(bytes.length, PROBE_LABEL_LENGTH);
+  while (length < bytes.length && length > 0 && (bytes[length] & 0xc0) === 0x80) {
+    length--; // bytes[length] continues a UTF-8 character: cut before that character
+  }
+  state.probes[probe].label = bytes.subarray(0, length).toString('utf8');
+  console.log(`Set probe ${probe + 1} label: ${state.probes[probe].label}`);
+}
 
-    // Probe temperatures increment (only for active probes)
-    for (let i = 0; i < 4; i++) {
-      if (i < activeProbes && state.probes[i].current < state.targetTemperature && state.probes[i].current < state.probes[i].target && Date.now() >= state.probeNextIncrementTime[i]) {
-        state.probes[i].current = Math.min(state.probes[i].target, state.temperature, state.probes[i].current + 1.0);
-        state.probeNextIncrementTime[i] = Date.now() + ((Math.floor(Math.random() * (5 - 3 + 1)) + 3) * 60 * 1000); // New random 3-5 minute interval
-      } else if (i < activeProbes && state.probes[i].current > state.temperature) {
-        // Probe temperature should not exceed smoker temperature
-        state.probes[i].current = state.temperature;
-      }
-      
-      // Check alarm conditions
-      state.probes[i].alarm = state.probes[i].target > 0 && state.probes[i].current > state.probes[i].target;
-    }
-    
-    // Simulate cook time elapsed (every 5 seconds = 5 seconds elapsed)
-    if (state.cookTimer > 0) {
-      state.cookTimer = Math.max(0, state.cookTimer - (publishInterval / 1000));
-      
-      // Auto-off: when cookTimer hits zero, turn off smoker
-      if (state.cookTimer === 0) {
-        state.targetTemperature = 0;
-        state.dutyCycle = 0;
-      }
-    }
-    
-    // Only track elapsed cook time when smoker is ON
-    state.cookTime += (publishInterval / 1000);
-    
-    // Simulate duty cycle based on target temperature
-    // Simple simulation: duty cycle increases as we get further from target
-    const tempDiff = state.targetTemperature - state.temperature;
-    state.dutyCycle = Math.max(0, Math.min(1, 0.5 + (tempDiff * 0.05)));
+// kp, ki, kd: decimal, not negative. Stored only; the simulation has no PID.
+function setTuning(gain, value) {
+  const requestedGain = parseDecimal(value);
+  if (requestedGain === null || requestedGain < 0) {
+    return;
+  }
+  state.tuning[gain] = requestedGain;
+  console.log(`Set ${gain}: ${requestedGain}`);
+}
+
+// Runs a command from set/<key> or the legacy command topic. Only these keys are accepted.
+function handleCommand(key, value) {
+  console.log(`Received: ${key}=${value}`);
+
+  const probeMatch = key.match(/^probe([1-4])(Target|Label)$/);
+  if (key === 'targetTemp') {
+    setTargetTemperature(value);
+  } else if (key === 'cookTime') {
+    setCookTime(value);
+  } else if (probeMatch && probeMatch[2] === 'Target') {
+    setProbeTarget(parseInt(probeMatch[1], 10) - 1, value);
+  } else if (probeMatch && probeMatch[2] === 'Label') {
+    setProbeLabel(parseInt(probeMatch[1], 10) - 1, value);
+  } else if (key === 'kp' || key === 'ki' || key === 'kd') {
+    setTuning(key, value);
   } else {
-    // Smoker is OFF - temperatures remain stable, no cooking happening
-    // Cook time is reset when smoker turns off
-    state.cookTime = 0;
-    state.dutyCycle = 0;
-    
-    // Commenting out this code since it's behavor is incorrect. 
-    // With target temp of 0, if probe target temp is set low enough,
-    // the probes should alarm
-    // // Probes also don't change when smoker is off
-    // for (let i = 0; i < 4; i++) {
-    //   state.probes[i].alarm = false;
-    // }
+    console.log('Unknown command');
   }
-  
-  return buildPayload();
 }
 
-// Build JSON payload matching firmware structure
-function buildPayload() {
-  const payload = {
-    smokerTemperature: Math.round(state.temperature * 10) / 10,
-    smokerTarget: Math.round(state.targetTemperature * 10) / 10,
-    cookTimer: Math.round(state.cookTimer),
-    cookTime: Math.round(state.cookTime),
-    dutyCycle: Math.round(state.dutyCycle * 100) / 100
-  };
-  
-  // Include probe data for all 4 probes (matching firmware behavior)
-  // probeXTemperature is only included if temperature > 0.0
-  // probeXTarget and probeXAlarm are always included
-  for (let i = 0; i < 4; i++) {
-    const probeNum = i + 1;
-    
-    // Only include probeXTemperature if current temperature > 0.0 (simulates missing probe)
-    if (state.probes[i].current > 0.0) {
-      payload[`probe${probeNum}Temperature`] = Math.round(state.probes[i].current * 10) / 10;
-    }
-    
-    // Always include probeXTarget and probeXAlarm
-    payload[`probe${probeNum}Target`] = Math.round(state.probes[i].target * 10) / 10;
-    payload[`probe${probeNum}Alarm`] = state.probes[i].alarm;
+// Legacy setKey=value: setTemp becomes targetTemp, otherwise the key is the name
+// after "set" with its first letter lowercased (setProbe1Target -> probe1Target)
+function handleLegacyCommand(command) {
+  const equals = command.indexOf('=');
+  if (equals <= 3 || !command.startsWith('set')) {
+    console.log(`Command dropped: not setKey=value (${command})`);
+    return;
   }
-  
+  const name = command.slice(0, equals);
+  const value = command.slice(equals + 1);
+  const key = name === 'setTemp' ? 'targetTemp' : name[3].toLowerCase() + name.slice(4);
+  handleCommand(key, value);
+}
+
+// Can't-reach-target warning, as the firmware: full power below the target,
+// without a break, for cannotReachTargetMs. Cleared once the target is reached.
+function checkCannotReachTarget(now) {
+  const belowTarget = state.temperature < state.targetTemperature;
+  if (state.targetTemperature > 0 && belowTarget && state.dutyCycle >= CANNOT_REACH_TARGET_DUTY) {
+    if (!state.cannotReachTarget && now - state.fullPowerSince >= cannotReachTargetMs) {
+      state.cannotReachTarget = true;
+      console.log(`Can't reach the target: full power for ${cannotReachTargetMs / 60000} minutes`);
+    }
+    return;
+  }
+  state.fullPowerSince = now;
+  if (!belowTarget) {
+    state.cannotReachTarget = false;
+  }
+}
+
+// Advance the simulation by one publish interval
+function simulate() {
+  const now = Date.now();
+
+  if (state.timerSet && now - state.timerStart >= state.timerDurationMs) {
+    console.log('Cook time exceeded, turning off heating.');
+    endCook();
+  }
+
+  if (state.targetTemperature > 0) {
+    // Cabinet heats one degree per interval, up to the target (and maxCabinetTemp)
+    const ceiling = maxCabinetTemp === null ? state.targetTemperature : Math.min(state.targetTemperature, maxCabinetTemp);
+    if (state.temperature < ceiling && now >= state.smokerNextIncrementTime) {
+      state.temperature = Math.min(ceiling, state.temperature + 1);
+    }
+
+    // Duty cycle rises with the distance below target; held at the ceiling below
+    // target, the heater runs flat out
+    const atCeilingBelowTarget = state.temperature >= ceiling && ceiling < state.targetTemperature;
+    const tempDiff = state.targetTemperature - state.temperature;
+    state.dutyCycle = atCeilingBelowTarget ? 1 : Math.max(0, Math.min(1, 0.5 + tempDiff * 0.05));
+
+    // Probes rise slowly toward their target, never past the cabinet
+    for (const probe of state.probes) {
+      if (probe.current === null) {
+        continue;
+      }
+      if (probe.current < state.temperature && probe.current < probe.target && now >= probe.nextIncrementTime) {
+        probe.current = Math.min(probe.target, state.temperature, probe.current + 1);
+        probe.nextIncrementTime = now + (Math.floor(Math.random() * 3) + 3) * 60 * 1000; // 3-5 minutes
+      } else if (probe.current > state.temperature) {
+        probe.current = state.temperature;
+      }
+    }
+  } else {
+    // Off: temperatures hold
+    state.dutyCycle = 0;
+  }
+
+  checkCannotReachTarget(now);
+
+  for (const probe of state.probes) {
+    probe.alarm = probe.current !== null && probe.target > 0 && probe.current > probe.target;
+  }
+}
+
+function localIpAddress() {
+  for (const addresses of Object.values(os.networkInterfaces())) {
+    for (const address of addresses || []) {
+      if (address.family === 'IPv4' && !address.internal) {
+        return address.address;
+      }
+    }
+  }
+  return '127.0.0.1';
+}
+
+// JSON payload matching the firmware's status_stateJson()
+function buildPayload() {
+  const now = Date.now();
+  const payload = {
+    smokerTemperature: Math.round(state.temperature),
+    smokerTarget: state.targetTemperature,
+    cookTimer: state.timerSet ? Math.max(0, Math.round((state.timerDurationMs - (now - state.timerStart)) / 1000)) : 0,
+    cookTime: state.cookStarted ? Math.round((now - state.cookStartTime) / 1000) : 0,
+    dutyCycle: Math.round(state.dutyCycle * 100) / 100,
+    cannotReachTarget: state.cannotReachTarget,
+    unit
+  };
+
+  state.probes.forEach((probe, i) => {
+    const probeNum = i + 1;
+    payload[`probe${probeNum}Temperature`] = probe.current === null ? null : Math.round(probe.current);
+    payload[`probe${probeNum}Target`] = probe.target;
+    payload[`probe${probeNum}Alarm`] = probe.alarm;
+    payload[`probe${probeNum}Label`] = probe.label;
+  });
+
+  // Diagnostics
+  payload.rssi = -50 - Math.floor(Math.random() * 10);
+  payload.ip = localIpAddress();
+  payload.uptime = Math.floor(process.uptime());
+
   return payload;
 }
 
-// Publish telemetry to MQTT
+// Publish telemetry to MQTT (retained, like the firmware)
 function publishTelemetry() {
-  const payload = generateTelemetry();
-  const payloadStr = JSON.stringify(payload);
-  
-  client.publish(statusTopic, payloadStr, { qos: 1, retain: false }, (err) => {
+  simulate();
+  const payloadStr = JSON.stringify(buildPayload());
+
+  client.publish(statusTopic, payloadStr, { qos: 1, retain: true }, (err) => {
     if (err) {
       console.error('Failed to publish telemetry:', err);
     } else {
@@ -307,39 +403,14 @@ function publishTelemetry() {
   });
 }
 
-/** 
-// Handle process termination
-process.on('SIGINT', () => {
-  console.log('\nShutting down simulator...');
-  
-  // Publish offline message before disconnecting
-  client.publish(presenceTopic, 'offline', { qos: 1, retain: true }, () => {
-    client.end(() => {
-      console.log('Simulator stopped');
-      process.exit(0);
-    });
-  });
-});
-
-process.on('SIGTERM', () => {
-  console.log('\nShutting down simulator...');
-  
-  // Publish offline message before disconnecting
-  client.publish(presenceTopic, 'offline', { qos: 1, retain: true }, () => {
-    client.end(() => {
-      console.log('Simulator stopped');
-      process.exit(0);
-    });
-  });
-});
-*/
-
 console.log('Smoker Simulator Starting...');
 console.log(`Smoker ID: ${smokerId}`);
 console.log(`MQTT Broker: ${mqttBroker}`);
 console.log(`Publish Interval: ${publishInterval}ms`);
+console.log(`Unit: ${unit}`);
 console.log(`Active Probes: ${activeProbes}`);
+console.log(`Max Cabinet Temp: ${maxCabinetTemp === null ? 'none' : `${maxCabinetTemp}°${unit}`}`);
 console.log(`Presence Topic: ${presenceTopic}`);
 console.log(`Status Topic: ${statusTopic}`);
-console.log(`Command Topic: ${commandTopic}`);
+console.log(`Command Topics: ${setTopic}, ${commandTopic} (legacy)`);
 console.log('Press Ctrl+C to stop');
