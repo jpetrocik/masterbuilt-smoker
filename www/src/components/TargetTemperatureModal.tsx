@@ -1,5 +1,7 @@
 import { useState, useRef } from 'react';
 import { useLongPress } from '../lib/useLongPress';
+import type { TemperatureUnit } from '../lib/api';
+import type { TargetRange } from '../lib/temperatureLimits';
 
 interface TargetTemperatureModalProps {
   isOpen: boolean;
@@ -7,6 +9,8 @@ interface TargetTemperatureModalProps {
   onSave: (newTarget: number) => void;
   title: string;
   currentTarget: number;
+  unit: TemperatureUnit;
+  targetRange: TargetRange;
 }
 
 export const TargetTemperatureModal = ({
@@ -14,24 +18,43 @@ export const TargetTemperatureModal = ({
   onClose,
   onSave,
   title,
-  currentTarget
+  currentTarget,
+  unit,
+  targetRange
 }: TargetTemperatureModalProps) => {
   const [tempVal, setTempState] = useState(currentTarget);
   const decreaseRef = useRef<HTMLButtonElement>(null);
   const increaseRef = useRef<HTMLButtonElement>(null);
 
-  const setTemp = (newTemp: number) => {
-    setTempState(Math.max(0, Math.min(300, newTemp)));
-  }
+  // Valid targets are 0 (off / no target) or targetRange.min..max. Stepping
+  // below the minimum goes to 0, and stepping up from 0 goes to the minimum.
+  const stepTarget = (fromTarget: number, step: number): number => {
+    if (fromTarget === 0) {
+      return step > 0 ? targetRange.min : 0;
+    }
+    const steppedTarget = fromTarget + step;
+    if (steppedTarget < targetRange.min) {
+      return step < 0 ? 0 : targetRange.min;
+    }
+    return Math.min(targetRange.max, steppedTarget);
+  };
+
+  // A typed value can pass through numbers below the minimum ("2" on the way to
+  // "225"), so typing only caps it; Ok raises 1..min-1 to the minimum.
+  const typedTarget = (typedValue: number): number =>
+    Math.max(0, Math.min(targetRange.max, Math.round(typedValue) || 0));
+
+  const savedTarget = (target: number): number =>
+    target === 0 ? 0 : Math.max(targetRange.min, target);
 
   const decreaseHandlers = useLongPress(decreaseRef, {
-    onClick: () => setTemp(tempVal - 1),
-    onLongPress: () => setTempState(prev => Math.max(0, Math.min(300, prev - 5))),
+    onClick: () => setTempState(prev => stepTarget(prev, -1)),
+    onLongPress: () => setTempState(prev => stepTarget(prev, -5)),
   });
 
   const increaseHandlers = useLongPress(increaseRef, {
-    onClick: () => setTemp(tempVal + 1),
-    onLongPress: () => setTempState(prev => Math.max(0, Math.min(300, prev + 5))),
+    onClick: () => setTempState(prev => stepTarget(prev, 1)),
+    onLongPress: () => setTempState(prev => stepTarget(prev, 5)),
   });
 
   if (!isOpen) return null;
@@ -61,12 +84,12 @@ export const TargetTemperatureModal = ({
               type="number" 
               inputMode="numeric"
               value={tempVal}
-              onChange={(e) => setTemp(Number(e.target.value))}
+              onChange={(e) => setTempState(typedTarget(Number(e.target.value)))}
               // The crazy bracket classes at the end hide the default browser spinner arrows
               className="w-full bg-transparent py-4 text-right text-5xl font-black text-orange-500 focus:outline-none [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
             />
             <span className="ml-2 text-2xl font-bold text-gray-400">
-              °F
+              °{unit}
             </span>
           </div>
 
@@ -89,7 +112,7 @@ export const TargetTemperatureModal = ({
           </button>
           <button 
             onClick={() => {
-              onSave(tempVal);
+              onSave(savedTarget(tempVal));
               onClose();
             }}
             className="flex-1 rounded-xl bg-orange-600 py-3 text-lg font-bold text-white active:bg-orange-700"
