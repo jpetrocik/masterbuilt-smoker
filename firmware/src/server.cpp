@@ -2,6 +2,7 @@
 #include <AsyncTCP.h>
 #include <ESPAsyncWebServer.h>
 #include <ArduinoJson.h>
+#include <esp_task_wdt.h>
 #include "config.h"
 
 #ifdef OTA_ENABLED
@@ -14,42 +15,33 @@
 
 #include "server.h"
 #include "status.h"
+#include "commands.h"
+#include "heater.h"
 
-enum WifiAction
-{
-    STARTING,
-    DISCONNECTED,
-    CONNECTING,
-    CONNECTED,
-    STABLE
-};
+#define WIFI_RECONNECT_FALLBACK_MS 30000
 
 AsyncWebServer server(80);
 AsyncWebSocket ws("/ws");
 
 status_state *ws_currentState;
-CommandEventHandler ws_commandEventHandler;
-long ws_lastClientNotify = 0;
+WifiStateHandler ws_wifiStateHandler;
+unsigned long ws_lastClientNotify = 0;
 
-WifiAction ws_wifiAction = WifiAction::STARTING;
-
-void ws_wiFiEvent(WiFiEvent_t event);
+bool ws_wifiUp = false; // last state reported to the handler
+unsigned long ws_lastReconnectAttempt = 0;
 
 void ws_initWiFi()
 {
-
-    // Should only be in STARTING state when first starting up
-    if (ws_wifiAction == WifiAction::STARTING)
-    {
-        WiFi.onEvent(ws_wiFiEvent);
-    }
-
-    ws_wifiAction = WifiAction::CONNECTING;
-
     WiFi.mode(WIFI_STA);
+    WiFi.setAutoReconnect(true);
     WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
     Serial.print("Attempting to connect to ");
     Serial.println(WIFI_SSID);
+}
+
+bool ws_wifiConnected()
+{
+    return ws_wifiUp;
 }
 
 void ws_notifyClients(char *body)
@@ -58,30 +50,21 @@ void ws_notifyClients(char *body)
     ws.textAll(body);
 }
 
+// Runs on the AsyncTCP task: only copy the command; loop() handles it.
 void ws_handleWebSocketMessage(void *arg, uint8_t *data, size_t len)
 {
     AwsFrameInfo *info = (AwsFrameInfo *)arg;
     if (info->final && info->index == 0 && info->len == len && info->opcode == WS_TEXT)
     {
-        data[len] = '\0';
-        ws_commandEventHandler((char *)data);
+        commands_enqueueLegacy(data, len);
     }
 }
 
 void ws_onEvent(AsyncWebSocket *server, AsyncWebSocketClient *client, AwsEventType type, void *arg, uint8_t *data, size_t len)
 {
-    switch (type)
+    if (type == WS_EVT_DATA)
     {
-    case WS_EVT_CONNECT:
-        break;
-    case WS_EVT_DISCONNECT:
-        break;
-    case WS_EVT_DATA:
         ws_handleWebSocketMessage(arg, data, len);
-        break;
-    case WS_EVT_PONG:
-    case WS_EVT_ERROR:
-        break;
     }
 }
 
@@ -101,17 +84,23 @@ void ws_initOTAUpdates()
 
     ArduinoOTA.setHostname("smoker");
 
-    // No authentication by default
-    // ArduinoOTA.setPassword((const char *)"123");
+    // No authentication (review S5: accepted risk, see NOTES.md)
 
+    // The upload blocks loop(), so the heater is held off until it ends or
+    // fails (review S1).
     ArduinoOTA.onStart([]()
-                       { Serial.println("OTA Update Start...."); });
+                       {
+    heater_holdOff(true);
+    Serial.println("OTA Update Start...."); });
     ArduinoOTA.onEnd([]()
                      { Serial.println("\nOTA Update Finished"); });
     ArduinoOTA.onProgress([](unsigned int progress, unsigned int total)
-                          { Serial.printf("Progress: %u%%\r", (progress / (total / 100))); });
+                          {
+    esp_task_wdt_reset();
+    Serial.printf("Progress: %u%%\r", (progress / (total / 100))); });
     ArduinoOTA.onError([](ota_error_t error)
                        {
+    heater_holdOff(false);
     Serial.printf("Error[%u]: ", error);
     if (error == OTA_AUTH_ERROR) Serial.println("Auth Failed");
     else if (error == OTA_BEGIN_ERROR) Serial.println("Begin Failed");
@@ -122,12 +111,11 @@ void ws_initOTAUpdates()
 }
 #endif // OTA_ENABLED
 
-void ws_init(status_state *state, CommandEventHandler commandEventHandler)
+void ws_init(status_state *state, WifiStateHandler wifiStateHandler)
 {
     ws_currentState = state;
-    ws_commandEventHandler = commandEventHandler;
+    ws_wifiStateHandler = wifiStateHandler;
 
-    // TODO Call back when connected to WiFi and setup WebSocket
     ws_initWiFi();
 
     ws_initWebSocket();
@@ -136,27 +124,46 @@ void ws_init(status_state *state, CommandEventHandler commandEventHandler)
     ws_initOTAUpdates();
 #endif // OTA_ENABLED
 
+#ifdef MQTT_ENABLED
+    mqtt_init();
+#endif
+
     server.begin();
 }
 
-void ws_loop(long now)
+// Reports Wi-Fi transitions once each, and falls back to WiFi.reconnect() when
+// the core's auto-reconnect has not succeeded for a while.
+void ws_checkWiFi(unsigned long now)
 {
+    bool connected = WiFi.isConnected();
 
-    if (ws_wifiAction == WifiAction::CONNECTED)
+    if (connected && !ws_wifiUp)
     {
-        ws_commandEventHandler((char *)"wifiConnected");
-        ws_wifiAction = WifiAction::STABLE;
-
-#ifdef MQTT_ENABLED
-        mqtt_init(ws_commandEventHandler);
-#endif
+        ws_wifiUp = true;
+        Serial.print("Connected to ");
+        Serial.print(WIFI_SSID);
+        Serial.print(", IP address ");
+        Serial.println(WiFi.localIP());
+        ws_wifiStateHandler(true);
     }
-
-    if (ws_wifiAction == WifiAction::DISCONNECTED)
+    else if (!connected && ws_wifiUp)
     {
-        ws_commandEventHandler((char *)"wifiDiscounted");
-        ws_initWiFi();
+        ws_wifiUp = false;
+        ws_lastReconnectAttempt = now;
+        Serial.println("Disconnected from WiFi access point");
+        ws_wifiStateHandler(false);
     }
+    else if (!connected && now - ws_lastReconnectAttempt >= WIFI_RECONNECT_FALLBACK_MS)
+    {
+        ws_lastReconnectAttempt = now;
+        Serial.println("Still no WiFi, reconnecting");
+        WiFi.reconnect();
+    }
+}
+
+void ws_loop(unsigned long now)
+{
+    ws_checkWiFi(now);
 
 #ifdef OTA_ENABLED
     ArduinoOTA.handle();
@@ -175,100 +182,5 @@ void ws_loop(long now)
 #ifdef MQTT_ENABLED
         mqtt_sendStatus(jsonString);
 #endif
-    }
-}
-
-void ws_wiFiEvent(WiFiEvent_t event)
-{
-    switch (event)
-    {
-    case ARDUINO_EVENT_WIFI_STA_DISCONNECTED:
-        Serial.println("Disconnected from WiFi access point");
-        ws_wifiAction = WifiAction::DISCONNECTED;
-        break;
-    case ARDUINO_EVENT_WIFI_STA_GOT_IP:
-        Serial.print("Connected to ");
-        Serial.println(WIFI_SSID);
-        Serial.print("Obtained IP address: ");
-        Serial.println(WiFi.localIP());
-        ws_wifiAction = WifiAction::CONNECTED;
-        break;
-    // case ARDUINO_EVENT_WIFI_READY:
-    //     Serial.println("WiFi interface ready");
-    //     break;
-    // case ARDUINO_EVENT_WIFI_SCAN_DONE:
-    //     Serial.println("Completed scan for access points");
-    //     break;
-    // case ARDUINO_EVENT_WIFI_STA_START:
-    //     Serial.println("WiFi client started");
-    //     break;
-    // case ARDUINO_EVENT_WIFI_STA_STOP:
-    //     Serial.println("WiFi clients stopped");
-    //     break;
-    // case ARDUINO_EVENT_WIFI_STA_CONNECTED:
-    //     Serial.println("Connected to access point");
-    //     break;
-    // case ARDUINO_EVENT_WIFI_STA_AUTHMODE_CHANGE:
-    //     Serial.println("Authentication mode of access point has changed");
-    //     break;
-    // case ARDUINO_EVENT_WIFI_STA_LOST_IP:
-    //     Serial.println("Lost IP address and IP address is reset to 0");
-    //     break;
-    // case ARDUINO_EVENT_WPS_ER_SUCCESS:
-    //     Serial.println("WiFi Protected Setup (WPS): succeeded in enrollee mode");
-    //     break;
-    // case ARDUINO_EVENT_WPS_ER_FAILED:
-    //     Serial.println("WiFi Protected Setup (WPS): failed in enrollee mode");
-    //     break;
-    // case ARDUINO_EVENT_WPS_ER_TIMEOUT:
-    //     Serial.println("WiFi Protected Setup (WPS): timeout in enrollee mode");
-    //     break;
-    // case ARDUINO_EVENT_WPS_ER_PIN:
-    //     Serial.println("WiFi Protected Setup (WPS): pin code in enrollee mode");
-    //     break;
-    // case ARDUINO_EVENT_WIFI_AP_START:
-    //     Serial.println("WiFi access point started");
-    //     break;
-    // case ARDUINO_EVENT_WIFI_AP_STOP:
-    //     Serial.println("WiFi access point  stopped");
-    //     break;
-    // case ARDUINO_EVENT_WIFI_AP_STACONNECTED:
-    //     Serial.println("Client connected");
-    //     break;
-    // case ARDUINO_EVENT_WIFI_AP_STADISCONNECTED:
-    //     Serial.println("Client disconnected");
-    //     break;
-    // case ARDUINO_EVENT_WIFI_AP_STAIPASSIGNED:
-    //     Serial.println("Assigned IP address to client");
-    //     break;
-    // case ARDUINO_EVENT_WIFI_AP_PROBEREQRECVED:
-    //     Serial.println("Received probe request");
-    //     break;
-    // case ARDUINO_EVENT_WIFI_AP_GOT_IP6:
-    //     Serial.println("AP IPv6 is preferred");
-    //     break;
-    // case ARDUINO_EVENT_WIFI_STA_GOT_IP6:
-    //     Serial.println("STA IPv6 is preferred");
-    //     break;
-    // case ARDUINO_EVENT_ETH_GOT_IP6:
-    //     Serial.println("Ethernet IPv6 is preferred");
-    //     break;
-    // case ARDUINO_EVENT_ETH_START:
-    //     Serial.println("Ethernet started");
-    //     break;
-    // case ARDUINO_EVENT_ETH_STOP:
-    //     Serial.println("Ethernet stopped");
-    //     break;
-    // case ARDUINO_EVENT_ETH_CONNECTED:
-    //     Serial.println("Ethernet connected");
-    //     break;
-    // case ARDUINO_EVENT_ETH_DISCONNECTED:
-    //     Serial.println("Ethernet disconnected");
-    //     break;
-    // case ARDUINO_EVENT_ETH_GOT_IP:
-    //     Serial.println("Obtained IP address");
-    //     break;
-    default:
-        break;
     }
 }

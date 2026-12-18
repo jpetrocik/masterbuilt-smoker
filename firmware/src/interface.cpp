@@ -28,7 +28,7 @@ void lcd_updateCookTime(lv_timer_t *timer)
 {
 
     // No timer set, so we can not update the cook time
-    if (lcd_currentState->cookEndTime == 0)
+    if (!lcd_currentState->timerSet)
     {
         lv_label_set_text(ui_CookTimeHoursLabel, "--");
         lv_label_set_text(ui_CookTimeMinutesLabel, "--");
@@ -36,7 +36,7 @@ void lcd_updateCookTime(lv_timer_t *timer)
         return;
     }
 
-    lcd_cookTimeSeconds = (lcd_currentState->cookEndTime - millis()) / 1000;
+    lcd_cookTimeSeconds = status_timerRemainingSeconds(lcd_currentState, millis());
 
     lcd_cookTimeMinutes = lcd_cookTimeSeconds / 60; // Increment minutes if seconds exceed 60
     lcd_cookTimeSeconds = lcd_cookTimeSeconds % 60; // Reset seconds to 0 if
@@ -79,6 +79,10 @@ void lcd_init(status_state *state)
     // lv_display_set_rotation(disp, LV_DISPLAY_ROTATION_90);
 
     ui_init();
+    for (int i = 0; i < PROBE_COUNT; i++)
+    {
+        lcd_setProbeLabel(i, state->probeLabel[i]);
+    }
     Serial.println("Setup done");
 
     lv_timer_create(lcd_updateCookTime, 1000, NULL); // Create a timer to update the temperature every second
@@ -91,44 +95,21 @@ void lcd_taskHandler()
 
 void lcd_updateSmokerState()
 {
+    lv_obj_t *probeLabels[PROBE_COUNT] = {ui_Temp1Label, ui_Temp2Label, ui_Temp3Label, ui_Temp4Label};
 
-    if (lcd_currentState->probe1 > 0)
+    for (int i = 0; i < PROBE_COUNT; i++)
     {
-        lv_label_set_text_fmt(ui_Temp1Label, "%d°", units_toLocalTemperature(lcd_currentState->probe1));
-    }
-    else
-    {
-        lv_label_set_text(ui_Temp1Label, "---°");
-    }
-
-    if (lcd_currentState->probe2 > 0)
-    {
-        lv_label_set_text_fmt(ui_Temp2Label, "%d°", units_toLocalTemperature(lcd_currentState->probe2));
-    }
-    else
-    {
-        lv_label_set_text(ui_Temp2Label, "---°");
+        if (lcd_currentState->probe[i] > NO_TEMPERATURE)
+        {
+            lv_label_set_text_fmt(probeLabels[i], "%d°", units_toLocalTemperature(lcd_currentState->probe[i]));
+        }
+        else
+        {
+            lv_label_set_text(probeLabels[i], "---°");
+        }
     }
 
-    if (lcd_currentState->probe3 > 0)
-    {
-        lv_label_set_text_fmt(ui_Temp3Label, "%d°", units_toLocalTemperature(lcd_currentState->probe3));
-    }
-    else
-    {
-        lv_label_set_text(ui_Temp3Label, "---°");
-    }
-
-    if (lcd_currentState->probe4 > 0)
-    {
-        lv_label_set_text_fmt(ui_Temp4Label, "%d°", units_toLocalTemperature(lcd_currentState->probe4));
-    }
-    else
-    {
-        lv_label_set_text(ui_Temp4Label, "---°");
-    }
-
-    if (lcd_currentState->temperature > 0)
+    if (lcd_currentState->temperature > NO_TEMPERATURE)
     {
         lv_label_set_text_fmt(ui_CookTempLabel, "%d°", units_toLocalTemperature(lcd_currentState->temperature));
     }
@@ -179,24 +160,9 @@ void lcd_wifiDisconnected()
                                            _ui_theme_alpha_Light_Text);
 }
 
-void lcd_setProbeLabel(PROBE probe, char *label)
+void lcd_setProbeLabel(int probe, const char *label)
 {
-    switch (probe)
-    {
-    case PROBE1:
-        lv_label_set_text(ui_Probe1Label, label);
-        break;
-    case PROBE2:
-        lv_label_set_text(ui_Probe2Label, label);
-        break;
-    case PROBE3:
-        lv_label_set_text(ui_Probe3Label, label);
-        break;
-    case PROBE4:
-        lv_label_set_text(ui_Probe4Label, label);
-        break;
-    default:
-        break;
-    }
+    lv_obj_t *probeLabels[PROBE_COUNT] = {ui_Probe1Label, ui_Probe2Label, ui_Probe3Label, ui_Probe4Label};
+    lv_label_set_text(probeLabels[probe], label);
 }
 #endif // LCD_SUPPORTED

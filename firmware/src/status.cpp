@@ -1,79 +1,91 @@
 #include "status.h"
 #include <ArduinoJson.h>
+#include <WiFi.h>
 #include "units.h"
 
 JsonDocument status_statusJson;
-char status_jsonBuffer[512];
+char status_jsonBuffer[1024];
 
-void status_init()
+unsigned long status_timerRemainingSeconds(const status_state *state, unsigned long now)
 {
-    // status_statusJson["temperature"] = 0;
-    // status_statusJson["targetTemperature"] = 0;
-    // status_statusJson["cookTimer"] = 0; // 24 hours in minutes
-    // status_statusJson["probe1"] = 0;
-    // status_statusJson["probe2"] = 0;
-    // status_statusJson["probe3"] = 0;
-    // status_statusJson["probe4"] = 0;
+  if (!state->timerSet)
+  {
+    return 0;
+  }
+
+  unsigned long elapsed = now - state->timerStart;
+  if (elapsed >= state->timerDuration)
+  {
+    return 0;
+  }
+  return (state->timerDuration - elapsed) / 1000;
 }
 
-char* status_stateJson(status_state *state)
+unsigned long status_cookElapsedSeconds(const status_state *state, unsigned long now)
 {
+  return state->cookStarted ? (now - state->cookStartTime) / 1000 : 0;
+}
+
+char *status_stateJson(status_state *state)
+{
+  unsigned long now = millis();
+  char key[24];
+
+  status_statusJson.clear();
+  // null while the cabinet has no reading
+  if (state->temperature > NO_TEMPERATURE)
+  {
     status_statusJson["smokerTemperature"] = units_toLocalTemperature(state->temperature);
-    status_statusJson["smokerTarget"] = units_toLocalTemperature(state->targetTemperature);
-    status_statusJson["cookTimer"] = state->cookEndTime > 0 ? (state->cookEndTime - millis()) / 1000 : 0;
-    status_statusJson["cookTime"] = state->cookStartTime > 0 ? (millis() - state->cookStartTime) / 1000 : 0;
-    status_statusJson["dutyCycle"] = state->dutyCycle;
+  }
+  else
+  {
+    status_statusJson["smokerTemperature"] = nullptr;
+  }
+  // 0 means no target: sent as 0, not converted (0 °C would be sent as 32 °F)
+  status_statusJson["smokerTarget"] = state->targetTemperature > 0 ? units_toLocalTemperature(state->targetTemperature) : 0;
+  status_statusJson["cookTimer"] = status_timerRemainingSeconds(state, now);
+  status_statusJson["cookTime"] = status_cookElapsedSeconds(state, now);
+  status_statusJson["dutyCycle"] = state->dutyCycle;
+  status_statusJson["cannotReachTarget"] = state->cannotReachTarget;
+  status_statusJson["unit"] = units_symbol();
 
-    status_statusJson.remove("probe1Temperature");
-    if (state->probe1 > 0.0)
+  for (int i = 0; i < PROBE_COUNT; i++)
+  {
+    // null while unplugged
+    snprintf(key, sizeof(key), "probe%dTemperature", i + 1);
+    if (state->probe[i] > NO_TEMPERATURE)
     {
-        status_statusJson["probe1Temperature"] = units_toLocalTemperature(state->probe1);
+      status_statusJson[key] = units_toLocalTemperature(state->probe[i]);
+    }
+    else
+    {
+      status_statusJson[key] = nullptr;
     }
 
-    status_statusJson.remove("probe1Target");
-    status_statusJson["probe1Target"] = units_toLocalTemperature(state->targetProbe1);
+    snprintf(key, sizeof(key), "probe%dTarget", i + 1);
+    status_statusJson[key] = state->targetProbe[i] > 0 ? units_toLocalTemperature(state->targetProbe[i]) : 0;
 
-    status_statusJson.remove("probe2Temperature");
-    if (state->probe2 > 0.0)
-    {
-        status_statusJson["probe2Temperature"] = units_toLocalTemperature(state->probe2);
-    }
+    snprintf(key, sizeof(key), "probe%dAlarm", i + 1);
+    status_statusJson[key] = state->alarmProbe[i];
 
-    status_statusJson.remove("probe2Target");
-    status_statusJson["probe2Target"] = units_toLocalTemperature(state->targetProbe2);
+    snprintf(key, sizeof(key), "probe%dLabel", i + 1);
+    status_statusJson[key] = (const char *)state->probeLabel[i];
+  }
 
-    status_statusJson.remove("probe3Temperature");
-    if (state->probe3 > 0.0)
-    {
-        status_statusJson["probe3Temperature"] = units_toLocalTemperature(state->probe3);
-    }
+  // Review S1, S4 and S2a: abortReason only while aborted
+  status_statusJson["abort"] = state->abort.active;
+  if (state->abort.active)
+  {
+    status_statusJson["abortReason"] = state->abort.reason;
+  }
+  status_statusJson["bootReason"] = state->bootReason;
+  status_statusJson["resumed"] = state->resumed;
 
-    status_statusJson.remove("probe3Target");
-    status_statusJson["probe3Target"] = units_toLocalTemperature(state->targetProbe3);
+  // Diagnostics
+  status_statusJson["rssi"] = WiFi.RSSI();
+  status_statusJson["ip"] = WiFi.localIP().toString();
+  status_statusJson["uptime"] = now / 1000;
 
-    status_statusJson.remove("probe4Temperature");
-    if (state->probe4 > 0.0)
-    {
-        status_statusJson["probe4Temperature"] = units_toLocalTemperature(state->probe4);
-    }
-
-    status_statusJson.remove("probe4Target");
-    status_statusJson["probe4Target"] = units_toLocalTemperature(state->targetProbe4);
-
-    status_statusJson.remove("probe1Alarm");
-    status_statusJson["probe1Alarm"] = state->alarmProbe1;
-
-    status_statusJson.remove("probe2Alarm");
-    status_statusJson["probe2Alarm"] = state->alarmProbe2;
-
-    status_statusJson.remove("probe3Alarm");
-    status_statusJson["probe3Alarm"] = state->alarmProbe3;
-
-    status_statusJson.remove("probe4Alarm");
-    status_statusJson["probe4Alarm"] = state->alarmProbe4;
-
-    // Serialize the document to the buffer
-    serializeJson(status_statusJson, status_jsonBuffer, sizeof(status_jsonBuffer));
-    return status_jsonBuffer;
+  serializeJson(status_statusJson, status_jsonBuffer, sizeof(status_jsonBuffer));
+  return status_jsonBuffer;
 }
-
