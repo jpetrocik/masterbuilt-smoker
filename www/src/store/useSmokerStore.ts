@@ -92,7 +92,7 @@ export const useSmokerStore = create<SmokerState>((set, get) => ({
       probe2: probeFromTelemetry(data, 2, state.probe2),
       probe3: probeFromTelemetry(data, 3, state.probe3),
       probe4: probeFromTelemetry(data, 4, state.probe4),
-      // History rows carry no unit; keep the last one seen
+      // Live status and history rows both carry the unit (initHistoricalData applies the last row)
       unit: data.unit ?? state.unit,
       cannotReachTarget: data.cannotReachTarget || false,
     });

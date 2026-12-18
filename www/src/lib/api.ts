@@ -16,7 +16,7 @@ export interface TelemetryData {
   cookTime?: number;
   dutyCycle?: number;
   // probeNTemperature is null while the probe is unplugged; probeNTarget is 0 when unset.
-  // Labels, unit and cannotReachTarget come only in live status, not in history rows.
+  // Labels and cannotReachTarget come only in live status; history rows carry the unit.
   probe1Temperature?: number | null;
   probe1Target?: number;
   probe1Alarm?: boolean;
