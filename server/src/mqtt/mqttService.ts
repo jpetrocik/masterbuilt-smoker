@@ -2,7 +2,7 @@ import mqtt from 'mqtt';
 import config, { getBrokerUrl } from '../config';
 import { updateSmokerStatus, insertTelemetry, purgeOldHistory } from '../database/database';
 import { telemetryEmitter } from '../utils/eventEmitter';
-import { SmokerTelemetryData, SmokerTelemetryPayload } from '../types';
+import { SmokerSettingKey, SmokerTelemetryData, SmokerTelemetryPayload } from '../types';
 
 let client: mqtt.MqttClient;
 
@@ -96,19 +96,24 @@ export function disconnectMqtt(): void {
   }
 }
 
-export function publishCommand(smokerId: string, command: string): void {
-  const topic = `smoker/${smokerId}/command`;
-  
+/**
+ * Publishes one setting to smoker/<smokerId>/set/<settingKey>, the payload being the plain value.
+ * Commands are never retained.
+ */
+export function publishSetting(smokerId: string, settingKey: SmokerSettingKey, settingValue: string | number): void {
+  const topic = `smoker/${smokerId}/set/${settingKey}`;
+  const payload = String(settingValue);
+
   if (!client || !client.connected) {
-    console.error(`Cannot publish command: MQTT client not connected. Topic: ${topic}, Command: ${command}`);
+    console.error(`Cannot publish setting: MQTT client not connected. Topic: ${topic}, Payload: ${payload}`);
     return;
   }
-  
-  client.publish(topic, command, { qos: 1, retain: false }, (err) => {
+
+  client.publish(topic, payload, { qos: 1, retain: false }, (err) => {
     if (err) {
-      console.error(`Failed to publish command to ${topic}:`, err);
+      console.error(`Failed to publish setting to ${topic}:`, err);
     } else {
-      console.log(`Published command to ${topic}: ${command}`);
+      console.log(`Published setting to ${topic}: ${payload}`);
     }
   });
 }

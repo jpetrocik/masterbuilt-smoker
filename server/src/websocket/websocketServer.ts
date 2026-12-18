@@ -3,8 +3,25 @@ import http from 'http';
 import url from 'url';
 import { getHistoricalData } from '../database/database';
 import { telemetryEmitter } from '../utils/eventEmitter';
-import { SmokerTelemetryData } from '../types';
-import { publishCommand } from '../mqtt/mqttService';
+import { SmokerSettingKey, SmokerTelemetryData } from '../types';
+import { publishSetting } from '../mqtt/mqttService';
+
+// commandKey the PWA sends -> setting key of smoker/<smokerId>/set/<key>
+const SETTING_KEY_BY_COMMAND_KEY = new Map<string, SmokerSettingKey>([
+  ['setTemp', 'targetTemp'],
+  ['setCookTime', 'cookTime'],
+  ['setKp', 'kp'],
+  ['setKi', 'ki'],
+  ['setKd', 'kd'],
+  ['setProbe1Target', 'probe1Target'],
+  ['setProbe2Target', 'probe2Target'],
+  ['setProbe3Target', 'probe3Target'],
+  ['setProbe4Target', 'probe4Target'],
+  ['setProbe1Label', 'probe1Label'],
+  ['setProbe2Label', 'probe2Label'],
+  ['setProbe3Label', 'probe3Label'],
+  ['setProbe4Label', 'probe4Label'],
+]);
 
 export function createWebSocketServer(server: http.Server): void {
   const wss = new WebSocketServer({ noServer: true });
@@ -99,28 +116,19 @@ export function createWebSocketServer(server: http.Server): void {
           return;
         }
 
-        // Validate commandKey whitelist
-        const validCommandKeys = [
-          'setTemp', 'setKp', 'setKi', 'setKd', 'setCookTime',
-          'setProbe1Label', 'setProbe2Label', 'setProbe3Label', 'setProbe4Label',
-          'setProbe1Target', 'setProbe2Target', 'setProbe3Target', 'setProbe4Target'
-        ];
-
-        if (!validCommandKeys.includes(message.commandKey)) {
+        // The PWA still sends the legacy command names; the firmware takes them as set/<key>
+        const settingKey = SETTING_KEY_BY_COMMAND_KEY.get(message.commandKey);
+        if (!settingKey) {
           console.warn(`Invalid commandKey: ${message.commandKey}`);
           return;
         }
 
-        // Translate to plain-text format
-        let commandString: string;
-        if (message.commandValue !== undefined && message.commandValue !== null) {
-          commandString = `${message.commandKey}=${message.commandValue}`;
-        } else {
-          commandString = `${message.commandKey}`;
+        if (message.commandValue === undefined || message.commandValue === null) {
+          console.warn(`Missing commandValue for commandKey: ${message.commandKey}`);
+          return;
         }
 
-        // Publish to MQTT
-        publishCommand(smokerId, commandString);
+        publishSetting(smokerId, settingKey, message.commandValue);
 
       } catch (err) {
         console.warn(`Failed to process WebSocket message: ${(err as Error).message}`);
