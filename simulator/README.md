@@ -1,39 +1,52 @@
 # Smoker Simulator
 
-A Node.js-based MQTT simulator for testing the smoker backend and frontend.
+A Node.js MQTT simulator that behaves like the smoker firmware, for testing the backend and frontend
+without hardware.
 
 ## Features
 
-- Simulates smoker temperature and probe temperatures using a realistic random walk algorithm
-- Implements MQTT presence with Birth and Last Will and Testament (LWT) messages
-- Publishes telemetry data to `smoker/<smokerId>/status` every 5 seconds
-- Subscribes to and handles commands on `smoker/<smokerId>/command`
-- Configurable number of active probes (0-4)
+- Simulates the cabinet and probe temperatures: the cabinet heats toward its target, the probes
+  rise slowly toward theirs and never pass the cabinet
+- MQTT presence with birth and Last Will and Testament (LWT) messages
+- Publishes retained telemetry to `smoker/<smokerId>/status` every 5 seconds
+- Accepts commands on `smoker/<smokerId>/set/<key>`, and on the legacy `smoker/<smokerId>/command`
+- Simulates unplugged probes and a smoker that cannot reach its target
 
 ## Installation
 
-1. Install dependencies:
 ```bash
 npm install
 ```
 
 ## Configuration
 
-Edit `config.json` to customize the simulator:
+Edit `config.json`:
 
 ```json
 {
   "smokerId": "smoker123",
   "mqttBroker": "mqtt://localhost:1883",
   "publishInterval": 5000,
-  "activeProbes": 4
+  "activeProbes": 4,
+  "unit": "F",
+  "maxCabinetTemp": null,
+  "cannotReachTargetMinutes": 30
 }
 ```
 
-- **smokerId**: Unique identifier for the smoker
+- **smokerId**: unique identifier for the smoker
 - **mqttBroker**: MQTT broker URL
-- **publishInterval**: Telemetry publish interval in milliseconds
-- **activeProbes**: Number of probes (0-4) that are "plugged in"
+- **publishInterval**: telemetry publish interval in milliseconds
+- **activeProbes**: number of probes (0-4) that are plugged in; probes after these are unplugged and
+  report a `null` temperature
+- **unit**: `"F"` (default) or `"C"`, the display unit of every temperature sent and received
+- **maxCabinetTemp**: the hottest the cabinet gets, in the display unit (default `null`, no limit). Set
+  it below the target to simulate a smoker that cannot reach its target: the heater then runs at full
+  power and `cannotReachTarget` turns true after `cannotReachTargetMinutes`
+- **cannotReachTargetMinutes**: minutes at full power below the target before `cannotReachTarget`
+  (default 30, as the firmware; lower it to test quickly)
+
+Command-line overrides: `--smokerId <id>` and `--probes <0-4>`.
 
 ## Running the Simulator
 
@@ -41,66 +54,68 @@ Edit `config.json` to customize the simulator:
 npm start
 ```
 
-The simulator will:
-1. Connect to the MQTT broker
-2. Publish an "online" birth message to `smoker/<smokerId>/presence`
-3. Subscribe to `smoker/<smokerId>/command`
-4. Publish telemetry data every 5 seconds to `smoker/<smokerId>/status`
+The simulator connects to the broker, publishes `online` to `smoker/<smokerId>/presence`, subscribes
+to the command topics and publishes telemetry every `publishInterval`.
 
-## Telemetry Payload Structure
+## Commands
 
-The simulator publishes JSON payloads matching the firmware structure:
+The key is the last level of `smoker/<smokerId>/set/<key>` (QoS 1), the payload the plain value. The
+rules are the firmware's; a key not in this list is ignored.
+
+| Key | Value | Rules |
+|-----|-------|-------|
+| `targetTemp` | whole integer, display unit | 75-275 °F; `0`, or anything that isn't a whole integer, turns the heat off; out of range is ignored |
+| `cookTime` | whole minutes | counts down from now; `0` ends the cook; negative counts as `0` |
+| `probeNTarget` (N = 1-4) | whole integer, display unit | 75-225 °F; `0` clears it |
+| `probeNLabel` (N = 1-4) | text | truncated to 12 bytes |
+| `kp`, `ki`, `kd` | decimal, not negative | stored and logged only: the simulation has no PID |
+
+Example: `mosquitto_pub -t smoker/test/set/targetTemp -m 225 -q 1`
+
+The legacy topic `smoker/<smokerId>/command` takes `setKey=value`: `setTemp` maps to `targetTemp`, any
+other `setX` to `x` (`setProbe1Target=165` is `probe1Target`).
+
+## Telemetry Payload
 
 ```json
 {
-  "temperature": 224.5,
-  "targetTemperature": 225.0,
-  "cookTimer": 240,
-  "cookTime": 300,
-  "dutyCycle": 0.75,
-  "probe1": 145.2,
-  "targetProbe1": 165,
-  "alarmProbe1": false,
-  "probe2": 151.3,
-  "targetProbe2": 160,
-  "alarmProbe2": false
+  "smokerTemperature": 224,
+  "smokerTarget": 225,
+  "cookTimer": 14400,
+  "cookTime": 3600,
+  "dutyCycle": 0.55,
+  "cannotReachTarget": false,
+  "unit": "F",
+  "probe1Temperature": 145,
+  "probe1Target": 165,
+  "probe1Alarm": false,
+  "probe1Label": "Brisket",
+  "probe2Temperature": null,
+  "probe2Target": 0,
+  "probe2Alarm": false,
+  "probe2Label": "Probe 2",
+  "rssi": -55,
+  "ip": "192.168.1.50",
+  "uptime": 3600
 }
 ```
 
-## Supported Commands
-
-The simulator listens for and handles the following commands on `smoker/<smokerId>/command`:
-
-- `setCookTime=<minutes>` - Set cook timer countdown
-- `setProbeXTarget=<temp>` - Set probe X target temperature (X=1-4)
-- `setProbeXLabel=<label>` - Set probe X label (logged but not stored)
-
-## Random Walk Algorithm
-
-Temperatures don't jump randomly but follow a realistic trend:
-- Start at 75°F
-- Each interval, add a random value between -1.0 and +2.0
-- Cap maximum temperature at 225°F
-- This creates a natural heating trend for frontend chart testing
+Probes 3 and 4 follow the same pattern. `cookTimer` is the seconds left on the cook timer (0 when
+none is set), `cookTime` the seconds since the cook started. A target of `0` means none is set; a
+probe temperature of `null` means the probe is unplugged.
 
 ## MQTT Topics
 
 | Topic | Direction | Description |
 |-------|-----------|-------------|
-| `smoker/<smokerId>/presence` | Publish | LWT/Birth messages ("online"/"offline") |
-| `smoker/<smokerId>/status` | Publish | Telemetry data (JSON) |
-| `smoker/<smokerId>/command` | Subscribe | Commands from backend/frontend |
+| `smoker/<smokerId>/presence` | Publish | LWT/birth messages (`online`/`offline`), retained |
+| `smoker/<smokerId>/status` | Publish | Telemetry (JSON), retained |
+| `smoker/<smokerId>/set/<key>` | Subscribe | Commands, plain value |
+| `smoker/<smokerId>/command` | Subscribe | Legacy commands, `setKey=value` |
 
-## Testing with Backend
-
-1. Start your backend server
-2. Start the simulator: `npm start`
-3. The backend should detect the smoker as "online" via the presence topic
-4. Telemetry data will be published every 5 seconds
-
-## Testing with Frontend
+## Testing with the Backend and Frontend
 
 1. Start the backend server
-2. Start the simulator
-3. Start the frontend (from the `www` directory)
-4. The frontend should display real-time smoker and probe data
+2. Start the simulator: `npm start`
+3. The backend should see the smoker as online through the presence topic
+4. Start the frontend (from `www/`); it should show the smoker and probe data
