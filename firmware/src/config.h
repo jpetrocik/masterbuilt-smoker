@@ -96,9 +96,18 @@ static_assert(INPUT_REFERENCE == 0, "the +3V3 reference must be the first input"
 #define MIN_TEMP 23.9  // 75 F, lowest accepted cabinet target
 #define MAX_TEMP 135.0 // 275 F, highest accepted cabinet target
 #define ABORT_TEMP 175.0
+#define MIN_PROBE_TARGET 23.9  // 75 F, lowest accepted probe target (0 clears it)
+#define MAX_PROBE_TARGET 107.2 // 225 F, highest accepted probe target
 #define NO_TEMPERATURE -1000.0 // no reading: cabinet before the first one, probe unplugged (below absolute zero)
 
 #define PID_WINDOW_SIZE 2000
+
+// Can't-reach-target warning: the duty cycle at least CANNOT_REACH_TARGET_DUTY with the
+// cabinet below target, without a break, for CANNOT_REACH_TARGET_MS. Not an abort.
+#define CANNOT_REACH_TARGET_DUTY 0.99
+#define CANNOT_REACH_TARGET_MS (30UL * 60UL * 1000UL)
+
+#define PROBE_LABEL_LENGTH 12 // longest probe label in bytes (the LCD fits about 10 characters)
 
 #define FAHRENHEIT // Comment out to use Celsius
 
@@ -119,7 +128,8 @@ static_assert(INPUT_REFERENCE == 0, "the +3V3 reference must be the first input"
 #define MQTT_PORT 1883
 #define MQTT_CLIENT_ID_PREFIX "smoker"
 #define MQTT_STATUS_TOPIC "smoker/%d/status"
-#define MQTT_COMMAND_TOPIC "smoker/%d/command"
+#define MQTT_SET_TOPIC "smoker/%d/set/+" // one topic per command key, plain value
+#define MQTT_COMMAND_TOPIC "smoker/%d/command" // legacy key=value, until the server uses set/
 #define MQTT_DEBUG_TOPIC "smoker/%d/debug"
 #define MQTT_PRESENCE_TOPIC "smoker/%d/presence"
 #define MQTT_BUFFER_SIZE 1024

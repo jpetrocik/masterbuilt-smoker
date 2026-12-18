@@ -3,11 +3,11 @@
 
 #include "status.h"
 
-typedef void (*CommandEventHandler)(char *data);
+typedef void (*WifiStateHandler)(bool connected);
 
-// commandEventHandler receives the internal "wifiConnected" and
-// "wifiDisconnected" events, on the loop task.
-void ws_init(status_state *state, CommandEventHandler commandEventHandler);
+// wifiStateHandler is called on the loop task each time Wi-Fi connects or drops.
+// WebSocket text messages are legacy setKey=value commands.
+void ws_init(status_state *state, WifiStateHandler wifiStateHandler);
 void ws_loop(unsigned long now);
 bool ws_wifiConnected();
 

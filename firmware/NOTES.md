@@ -133,12 +133,28 @@ The code is in `src/sensors.cpp`; the input table and the thresholds are in `src
 - The smoker's own thermal cutoff stays in the heater circuit as the last line of defence. A
   resistive (corroded) cabinet connection that reads too cold can't be detected by the firmware.
 
+## Commands
+
+MQTT `smoker/<id>/set/<key>` carries the plain value; the legacy `smoker/<id>/command` topic and the
+WebSocket carry `setKey=value`, which `commands_enqueueLegacy()` turns into the same key. Only the
+keys in `handleCommand()` are accepted; internal events (Wi-Fi state) don't go through the command
+queue, so no command reaches them.
+
+- Temperatures are whole numbers in the display unit. The range check compares whole display degrees
+  (`units_toLocalTemperature()` of the °C limits), because 75 °F is 23.89 °C, below the 23.9 of
+  `MIN_TEMP` and `MIN_PROBE_TARGET`, and 225 °F is 107.22 °C, above `MAX_PROBE_TARGET`.
+- `targetTemp` that isn't a whole integer ends the cook (fails safe); `probeNTarget`, `cookTime` and
+  the PID gains that don't parse are ignored.
+- Probe labels are saved in NVS (`settings.cpp`), cut to `PROBE_LABEL_LENGTH` bytes on a UTF-8
+  character boundary. The worst-case status JSON (labels of escaped control characters) is about
+  900 bytes, inside the 1024-byte status and MQTT buffers.
+
 ## Security
 
 Accepted risks (review S5, 2026-12-11). The controller has no authentication:
 
 - **MQTT:** it connects to `MQTT_SERVER` without a username, password or TLS. Any client that can
-  reach the broker can publish to `smoker/<id>/command`: set the cabinet target (up to
+  reach the broker can publish to `smoker/<id>/set/<key>` (or the legacy `smoker/<id>/command`): set the cabinet target (up to
   `MAX_TEMP`), the PID gains, the cook timer, or end the cook.
 - **OTA:** anyone on the LAN can upload new firmware, which then controls the 120 V heater.
 - **Port 80 WebSocket** (`/ws`, used manually): anyone on the LAN can send the same commands.

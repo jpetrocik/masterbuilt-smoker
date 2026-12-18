@@ -24,7 +24,7 @@ AsyncWebServer server(80);
 AsyncWebSocket ws("/ws");
 
 status_state *ws_currentState;
-CommandEventHandler ws_commandEventHandler;
+WifiStateHandler ws_wifiStateHandler;
 unsigned long ws_lastClientNotify = 0;
 
 bool ws_wifiUp = false; // last state reported to the handler
@@ -56,7 +56,7 @@ void ws_handleWebSocketMessage(void *arg, uint8_t *data, size_t len)
     AwsFrameInfo *info = (AwsFrameInfo *)arg;
     if (info->final && info->index == 0 && info->len == len && info->opcode == WS_TEXT)
     {
-        commands_enqueue(data, len);
+        commands_enqueueLegacy(data, len);
     }
 }
 
@@ -111,10 +111,10 @@ void ws_initOTAUpdates()
 }
 #endif // OTA_ENABLED
 
-void ws_init(status_state *state, CommandEventHandler commandEventHandler)
+void ws_init(status_state *state, WifiStateHandler wifiStateHandler)
 {
     ws_currentState = state;
-    ws_commandEventHandler = commandEventHandler;
+    ws_wifiStateHandler = wifiStateHandler;
 
     ws_initWiFi();
 
@@ -144,14 +144,14 @@ void ws_checkWiFi(unsigned long now)
         Serial.print(WIFI_SSID);
         Serial.print(", IP address ");
         Serial.println(WiFi.localIP());
-        ws_commandEventHandler((char *)"wifiConnected");
+        ws_wifiStateHandler(true);
     }
     else if (!connected && ws_wifiUp)
     {
         ws_wifiUp = false;
         ws_lastReconnectAttempt = now;
         Serial.println("Disconnected from WiFi access point");
-        ws_commandEventHandler((char *)"wifiDisconnected");
+        ws_wifiStateHandler(false);
     }
     else if (!connected && now - ws_lastReconnectAttempt >= WIFI_RECONNECT_FALLBACK_MS)
     {

@@ -19,3 +19,12 @@ double units_fromLocalTemperature(double localTemperature)
   return localTemperature;
 #endif
 }
+
+const char *units_symbol()
+{
+#ifdef FAHRENHEIT
+  return "F";
+#else
+  return "C";
+#endif
+}

@@ -1,9 +1,10 @@
 #include "status.h"
 #include <ArduinoJson.h>
+#include <WiFi.h>
 #include "units.h"
 
 JsonDocument status_statusJson;
-char status_jsonBuffer[768];
+char status_jsonBuffer[1024];
 
 unsigned long status_timerRemainingSeconds(const status_state *state, unsigned long now)
 {
@@ -45,13 +46,20 @@ char *status_stateJson(status_state *state)
   status_statusJson["cookTimer"] = status_timerRemainingSeconds(state, now);
   status_statusJson["cookTime"] = status_cookElapsedSeconds(state, now);
   status_statusJson["dutyCycle"] = state->dutyCycle;
+  status_statusJson["cannotReachTarget"] = state->cannotReachTarget;
+  status_statusJson["unit"] = units_symbol();
 
   for (int i = 0; i < PROBE_COUNT; i++)
   {
+    // null while unplugged
+    snprintf(key, sizeof(key), "probe%dTemperature", i + 1);
     if (state->probe[i] > NO_TEMPERATURE)
     {
-      snprintf(key, sizeof(key), "probe%dTemperature", i + 1);
       status_statusJson[key] = units_toLocalTemperature(state->probe[i]);
+    }
+    else
+    {
+      status_statusJson[key] = nullptr;
     }
 
     snprintf(key, sizeof(key), "probe%dTarget", i + 1);
@@ -59,6 +67,9 @@ char *status_stateJson(status_state *state)
 
     snprintf(key, sizeof(key), "probe%dAlarm", i + 1);
     status_statusJson[key] = state->alarmProbe[i];
+
+    snprintf(key, sizeof(key), "probe%dLabel", i + 1);
+    status_statusJson[key] = (const char *)state->probeLabel[i];
   }
 
   // Review S1, S4 and S2a: abortReason only while aborted
@@ -69,6 +80,11 @@ char *status_stateJson(status_state *state)
   }
   status_statusJson["bootReason"] = state->bootReason;
   status_statusJson["resumed"] = state->resumed;
+
+  // Diagnostics
+  status_statusJson["rssi"] = WiFi.RSSI();
+  status_statusJson["ip"] = WiFi.localIP().toString();
+  status_statusJson["uptime"] = now / 1000;
 
   serializeJson(status_statusJson, status_jsonBuffer, sizeof(status_jsonBuffer));
   return status_jsonBuffer;

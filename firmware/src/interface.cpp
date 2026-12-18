@@ -79,6 +79,10 @@ void lcd_init(status_state *state)
     // lv_display_set_rotation(disp, LV_DISPLAY_ROTATION_90);
 
     ui_init();
+    for (int i = 0; i < PROBE_COUNT; i++)
+    {
+        lcd_setProbeLabel(i, state->probeLabel[i]);
+    }
     Serial.println("Setup done");
 
     lv_timer_create(lcd_updateCookTime, 1000, NULL); // Create a timer to update the temperature every second
@@ -156,24 +160,9 @@ void lcd_wifiDisconnected()
                                            _ui_theme_alpha_Light_Text);
 }
 
-void lcd_setProbeLabel(PROBE probe, char *label)
+void lcd_setProbeLabel(int probe, const char *label)
 {
-    switch (probe)
-    {
-    case PROBE1:
-        lv_label_set_text(ui_Probe1Label, label);
-        break;
-    case PROBE2:
-        lv_label_set_text(ui_Probe2Label, label);
-        break;
-    case PROBE3:
-        lv_label_set_text(ui_Probe3Label, label);
-        break;
-    case PROBE4:
-        lv_label_set_text(ui_Probe4Label, label);
-        break;
-    default:
-        break;
-    }
+    lv_obj_t *probeLabels[PROBE_COUNT] = {ui_Probe1Label, ui_Probe2Label, ui_Probe3Label, ui_Probe4Label};
+    lv_label_set_text(probeLabels[probe], label);
 }
 #endif // LCD_SUPPORTED

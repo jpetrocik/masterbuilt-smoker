@@ -3,6 +3,11 @@
 The open firmware work is the review in `REVIEW.md`: each item there is decided one at a time, then
 all of them are implemented together. Hardware facts and the divider design are in `NOTES.md`.
 
+## Legacy command topic
+
+- [ ] **Remove `smoker/<chipId>/command`** (`key=value`, and the legacy keys on the WebSocket) once the
+  server publishes to `set/<key>`: `commands_enqueueLegacy()`, `MQTT_COMMAND_TOPIC` and its subscription.
+
 ## Keypad and LCD menu
 
 - [ ] **Read the enclosure keypad and add an LCD menu** for manual control without Wi-Fi.

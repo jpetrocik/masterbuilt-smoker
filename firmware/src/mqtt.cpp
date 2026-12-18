@@ -13,6 +13,8 @@ WiFiClient mqtt_wifiClient;
 PubSubClient mqtt_client(mqtt_wifiClient);
 char *mqtt_statusTopic;
 char *mqtt_commandTopic;
+char *mqtt_setTopic;       // smoker/<id>/set/+, subscribed
+size_t mqtt_setPrefixLength; // length of smoker/<id>/set/, the topic before the key
 char *mqtt_presenceTopic;
 bool mqtt_inited = false;
 
@@ -70,10 +72,19 @@ uint32_t mqtt_chipId()
   return chipId;
 }
 
-// callback when a mqtt message is recieved
+// Called from mqtt_client.loop(). set/<key> carries the plain value; the
+// legacy command topic carries setKey=value.
 void mqtt_callback(char *topic, byte *payload, unsigned int length)
 {
-  commands_enqueue(payload, length);
+  if (strncmp(topic, mqtt_setTopic, mqtt_setPrefixLength) == 0)
+  {
+    const char *key = topic + mqtt_setPrefixLength;
+    commands_enqueue(key, strlen(key), payload, length);
+  }
+  else if (strcmp(topic, mqtt_commandTopic) == 0)
+  {
+    commands_enqueueLegacy(payload, length);
+  }
 }
 
 void mqtt_init()
@@ -92,6 +103,10 @@ void mqtt_init()
 
   mqtt_commandTopic = (char *)malloc(strlen(MQTT_COMMAND_TOPIC) + 5 /*chipId*/ + 1 /*null*/);
   sprintf(mqtt_commandTopic, MQTT_COMMAND_TOPIC, chipId);
+
+  mqtt_setTopic = (char *)malloc(strlen(MQTT_SET_TOPIC) + 5 /*chipId*/ + 1 /*null*/);
+  sprintf(mqtt_setTopic, MQTT_SET_TOPIC, chipId);
+  mqtt_setPrefixLength = strlen(mqtt_setTopic) - 1; // without the +
 
   mqtt_presenceTopic = (char *)malloc(strlen(MQTT_PRESENCE_TOPIC) + 5 /*chipId*/ + 1 /*null*/);
   sprintf(mqtt_presenceTopic, MQTT_PRESENCE_TOPIC, chipId);
@@ -153,7 +168,8 @@ void mqtt_connect()
   if (mqtt_client.connect(clientId, mqtt_presenceTopic, 1, true, "offline"))
   {
     Serial.println("Connected to MQTT Server");
-    mqtt_client.subscribe(mqtt_commandTopic);
+    mqtt_client.subscribe(mqtt_setTopic, 1);
+    mqtt_client.subscribe(mqtt_commandTopic, 1); // legacy, until the server uses set/
 
     // Publish birth message ("online") with QoS 1 and retain true
     mqtt_client.publish(mqtt_presenceTopic, "online", true);
