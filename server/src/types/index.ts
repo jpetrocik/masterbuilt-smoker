@@ -38,10 +38,10 @@ export interface SmokerTelemetryData extends SmokerTelemetryPayload {
   timestamp: number;
 }
 
-// cook_history stores the temperatures, targets and timers, not the labels, unit or diagnostics
+// cook_history stores the temperatures, targets, timers and unit, not the labels or diagnostics
 export interface CookHistoryRow extends Omit<SmokerTelemetryData,
   'probe1Label' | 'probe2Label' | 'probe3Label' | 'probe4Label' |
-  'unit' | 'cannotReachTarget' | 'rssi' | 'ip' | 'uptime'> {
+  'cannotReachTarget' | 'rssi' | 'ip' | 'uptime'> {
   id: number;
 }
 
