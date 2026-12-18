@@ -45,9 +45,16 @@ export function initDatabase(): void {
       probe4Temperature REAL,
       probe4Target REAL,
       probe4Alarm INTEGER,
+      unit TEXT,
       FOREIGN KEY (smokerId) REFERENCES smokers(id) ON DELETE CASCADE
     )
   `);
+
+  // Databases created before the unit column: add it. Their rows keep unit NULL (all °F).
+  const cookHistoryColumns = db.prepare('PRAGMA table_info(cook_history)').all() as { name: string }[];
+  if (!cookHistoryColumns.some(column => column.name === 'unit')) {
+    db.exec('ALTER TABLE cook_history ADD COLUMN unit TEXT');
+  }
   
   // Create fcm_tokens table
   db.exec(`
@@ -90,8 +97,9 @@ export function insertTelemetry(data: SmokerTelemetryData): void {
       probe1Temperature, probe1Target, probe1Alarm,
       probe2Temperature, probe2Target, probe2Alarm,
       probe3Temperature, probe3Target, probe3Alarm,
-      probe4Temperature, probe4Target, probe4Alarm
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      probe4Temperature, probe4Target, probe4Alarm,
+      unit
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `);
   
   stmt.run(
@@ -113,7 +121,8 @@ export function insertTelemetry(data: SmokerTelemetryData): void {
     data.probe3Alarm ? 1 : 0,
     data.probe4Temperature ?? null,
     data.probe4Target ?? null,
-    data.probe4Alarm ? 1 : 0 
+    data.probe4Alarm ? 1 : 0,
+    data.unit
   );
   
   // Update smoker status
@@ -154,8 +163,9 @@ export function getHistoricalData(smokerId: string, since: number): CookHistoryR
     ORDER BY timestamp ASC
   `);
   
-  // Cast the result to CookHistoryRow[] since we know the schema matches
-  return stmt.all(smokerId, since) as unknown as CookHistoryRow[];
+  // Rows stored before the unit column have unit NULL; they were all °F
+  const rows = stmt.all(smokerId, since) as unknown as (Omit<CookHistoryRow, 'unit'> & { unit: CookHistoryRow['unit'] | null })[];
+  return rows.map(row => ({ ...row, unit: row.unit ?? 'F' }));
 }
 
 export function purgeOldHistory(retentionHours: number): void {
