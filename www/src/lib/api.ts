@@ -7,24 +7,37 @@ export interface Smoker {
   lastSeen: number;
 }
 
+export type TemperatureUnit = 'F' | 'C';
+
 export interface TelemetryData {
   smokerTemperature: number | null; // null while the cabinet has no reading
-  smokerTarget: number;
+  smokerTarget: number; // 0 when off
   cookTimer: number;
   cookTime?: number;
   dutyCycle?: number;
-  probe1Temperature?: number;
+  // probeNTemperature is null while the probe is unplugged; probeNTarget is 0 when unset.
+  // Labels, unit and cannotReachTarget come only in live status, not in history rows.
+  probe1Temperature?: number | null;
   probe1Target?: number;
   probe1Alarm?: boolean;
-  probe2Temperature?: number;
+  probe1Label?: string;
+  probe2Temperature?: number | null;
   probe2Target?: number;
   probe2Alarm?: boolean;
-  probe3Temperature?: number;
+  probe2Label?: string;
+  probe3Temperature?: number | null;
   probe3Target?: number;
   probe3Alarm?: boolean;
-  probe4Temperature?: number;
+  probe3Label?: string;
+  probe4Temperature?: number | null;
   probe4Target?: number;
   probe4Alarm?: boolean;
+  probe4Label?: string;
+  unit?: TemperatureUnit;
+  cannotReachTarget?: boolean; // heater at >= 99 % duty below target for 30 min; the cook continues
+  rssi?: number; // dBm
+  ip?: string;
+  uptime?: number; // seconds
   timestamp?: number;
 }
 

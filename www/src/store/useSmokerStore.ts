@@ -1,13 +1,35 @@
 import { create } from 'zustand';
-import { type TelemetryData } from '../lib/api';
+import { type TelemetryData, type TemperatureUnit } from '../lib/api';
 
-export type { TelemetryData };
+export type { TelemetryData, TemperatureUnit };
 
-interface ProbeState {
-  temperature: number | null;
-  target: number;
+export type ProbeNumber = 1 | 2 | 3 | 4;
+
+export interface ProbeState {
+  temperature: number | null; // null while unplugged
+  target: number; // 0 when unset
   alarm: boolean;
+  label: string;
 }
+
+const initialProbe = (probeNumber: ProbeNumber): ProbeState => ({
+  temperature: null,
+  target: 0,
+  alarm: false,
+  label: `Probe ${probeNumber}`,
+});
+
+// History rows carry no label, so an absent label keeps the previous one; an empty label
+// from the device falls back to the default name.
+const probeFromTelemetry = (data: TelemetryData, probeNumber: ProbeNumber, previous: ProbeState): ProbeState => {
+  const label = data[`probe${probeNumber}Label`];
+  return {
+    temperature: data[`probe${probeNumber}Temperature`] ?? null,
+    target: data[`probe${probeNumber}Target`] || 0,
+    alarm: data[`probe${probeNumber}Alarm`] || false,
+    label: label === undefined ? previous.label : label || `Probe ${probeNumber}`,
+  };
+};
 
 interface SmokerState {
   isOnline: boolean;
@@ -21,13 +43,15 @@ interface SmokerState {
   probe2: ProbeState;
   probe3: ProbeState;
   probe4: ProbeState;
+  unit: TemperatureUnit;
+  cannotReachTarget: boolean;
   historicalData: TelemetryData[];
   nextThreshold: number; // Timestamp for the next 1-minute threshold during downsampling
   isConnecting: boolean;
   updateFromTelemetry: (data: TelemetryData) => void;
   initHistoricalData: (data: TelemetryData[]) => void;
   setSmokerTarget: (target: number) => void;
-  setProbeTarget: (probeNumber: 1 | 2 | 3 | 4, target: number) => void;
+  setProbeTarget: (probeNumber: ProbeNumber, target: number) => void;
   setCookTimer: (totalSeconds: number) => void;
   setIsOnline: (status: boolean) => void;
   setIsConnecting: (status: boolean) => void;
@@ -42,17 +66,20 @@ export const useSmokerStore = create<SmokerState>((set, get) => ({
   cookTime: 0,
   cookTimer: 0,
   dutyCycle: 0,
-  probe1: { temperature: null, target: 0, alarm: false },
-  probe2: { temperature: null, target: 0, alarm: false },
-  probe3: { temperature: null, target: 0, alarm: false },
-  probe4: { temperature: null, target: 0, alarm: false },
+  probe1: initialProbe(1),
+  probe2: initialProbe(2),
+  probe3: initialProbe(3),
+  probe4: initialProbe(4),
+  unit: 'F',
+  cannotReachTarget: false,
   historicalData: [],
   nextThreshold: 0,
   isConnecting: true,
 
   _updateSmokerStateWithTelemetry: (data: TelemetryData) => {
-    const MIN_TEMP = 37.0;
-    const isHeatOn = data.smokerTarget > MIN_TEMP;
+    // A target of 0 means the cook is off
+    const isHeatOn = data.smokerTarget > 0;
+    const state = get();
 
     set({
       isHeatOn,
@@ -61,26 +88,13 @@ export const useSmokerStore = create<SmokerState>((set, get) => ({
       cookTime: data.cookTime || 0,
       cookTimer: data.cookTimer || 0,
       dutyCycle: data.dutyCycle || 0,
-      probe1: {
-        temperature: data.probe1Temperature ?? null,
-        target: data.probe1Target || 0,
-        alarm: data.probe1Alarm || false,
-      },
-      probe2: {
-        temperature: data.probe2Temperature ?? null,
-        target: data.probe2Target || 0,
-        alarm: data.probe2Alarm || false,
-      },
-      probe3: {
-        temperature: data.probe3Temperature ?? null,
-        target: data.probe3Target || 0,
-        alarm: data.probe3Alarm || false,
-      },
-      probe4: {
-        temperature: data.probe4Temperature ?? null,
-        target: data.probe4Target || 0,
-        alarm: data.probe4Alarm || false,
-      },
+      probe1: probeFromTelemetry(data, 1, state.probe1),
+      probe2: probeFromTelemetry(data, 2, state.probe2),
+      probe3: probeFromTelemetry(data, 3, state.probe3),
+      probe4: probeFromTelemetry(data, 4, state.probe4),
+      // History rows carry no unit; keep the last one seen
+      unit: data.unit ?? state.unit,
+      cannotReachTarget: data.cannotReachTarget || false,
     });
   },
 
@@ -147,7 +161,7 @@ export const useSmokerStore = create<SmokerState>((set, get) => ({
 
   setSmokerTarget: (target: number) => set({ smokerTarget: target }),
 
-  setProbeTarget: (probeNumber: 1 | 2 | 3 | 4, target: number) => {
+  setProbeTarget: (probeNumber: ProbeNumber, target: number) => {
     set(state => {
       switch(probeNumber) {
         case 1:
