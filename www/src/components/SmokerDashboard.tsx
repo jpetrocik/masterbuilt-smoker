@@ -8,9 +8,9 @@ import {
   Tooltip,
   ResponsiveContainer,
 } from 'recharts';
-import { Wifi, WifiOff, Flame } from 'lucide-react';
+import { Wifi, WifiOff, Flame, TriangleAlert } from 'lucide-react';
 import { cn } from '../lib/utils';
-import { useSmokerStore } from '../store/useSmokerStore';
+import { useSmokerStore, type ProbeNumber } from '../store/useSmokerStore';
 import { useUserPreferenceStore } from '../store/useUserPreferenceStore';
 import { useTelemetryWebSocket, sendCommand } from '../lib/useTelemetryWebSocket';
 import type { Smoker } from '../lib/api';
@@ -19,6 +19,7 @@ import { TargetTemperatureModal } from './TargetTemperatureModal';
 import { SmokerPickerModal } from './SmokerPickerModal';
 import { TimerSetModal } from './TimerSetModal';
 import { LostConnectionModal } from './LostConnectionModal';
+import { SMOKER_TARGET_RANGE, PROBE_TARGET_RANGE } from '../lib/temperatureLimits';
 
 export const SmokerDashboard: React.FC = () => {
   const { 
@@ -32,6 +33,8 @@ export const SmokerDashboard: React.FC = () => {
     probe2,
     probe3,
     probe4,
+    unit,
+    cannotReachTarget,
     historicalData,
     isConnecting,
   } = useSmokerStore();
@@ -78,7 +81,7 @@ export const SmokerDashboard: React.FC = () => {
       commandKey = 'setTemp';
       useSmokerStore.getState().setSmokerTarget(newTemperature);
     } else if (/^probe[1-4]$/.test(targetType)) {
-      const probeNumber = parseInt(targetType.replace('probe', ''), 10) as 1 | 2 | 3 | 4;
+      const probeNumber = parseInt(targetType.replace('probe', ''), 10) as ProbeNumber;
       commandKey = `setProbe${probeNumber}Target`;
       useSmokerStore.getState().setProbeTarget(probeNumber, newTemperature);
     }
@@ -201,9 +204,12 @@ export const SmokerDashboard: React.FC = () => {
     return Math.round(temp).toString();
   };
 
-  const isProbePresent = (temp: number | null | undefined): boolean => {
-    return !(temp === null || temp === undefined || temp === 0);
-  };
+  const probes = [
+    { probeNumber: 1, probe: probe1 },
+    { probeNumber: 2, probe: probe2 },
+    { probeNumber: 3, probe: probe3 },
+    { probeNumber: 4, probe: probe4 },
+  ] as const;
 
   // Prepare chart data from historical and live data
   const chartData = React.useMemo(() => {
@@ -276,6 +282,8 @@ export const SmokerDashboard: React.FC = () => {
         onSave={handleSetTarget}
         title={modalState.title}
         currentTarget={modalState.currentTarget}
+        unit={unit}
+        targetRange={modalState.targetType === 'smoker' ? SMOKER_TARGET_RANGE[unit] : PROBE_TARGET_RANGE[unit]}
       />
       <TimerSetModal
         isOpen={isTimerModalOpen}
@@ -307,6 +315,16 @@ export const SmokerDashboard: React.FC = () => {
           )}
         </div>
       </header>
+
+      {cannotReachTarget && (
+        <div role="alert" className="mb-6 flex items-start gap-3 rounded-xl border border-amber-600 bg-amber-950/60 p-4 text-amber-200">
+          <TriangleAlert className="mt-0.5 shrink-0 text-amber-400" size={20} />
+          <div className="text-sm">
+            <div className="font-semibold">Can't reach target temperature</div>
+            <div>The heater has been at full power for 30 minutes without reaching the target. The cook continues.</div>
+          </div>
+        </div>
+      )}
 
       {/* Temperature Grid */}
       <div className="grid grid-cols-2 gap-4 mb-8">
@@ -400,50 +418,27 @@ export const SmokerDashboard: React.FC = () => {
         </div>
 
         {/* Probe Cards */}
-        <button onClick={() => handleOpenModal('probe1', 'Probe 1 Alarm', probe1.target || 150)} className="bg-zinc-900 border border-zinc-800 rounded-xl p-4 flex flex-col items-center justify-center text-left w-full">
-          <div className="text-zinc-300 text-sm font-semibold mb-2 self-start">
-            Probe 1
-          </div>
-          <div className={cn("text-5xl font-bold", isProbePresent(probe1.temperature) ? "text-orange-500 [text-shadow:0_0_20px_rgba(249,115,22,0.6)]" : "text-zinc-500")}>
-            {formatTemp(probe1.temperature)}°
-          </div>
-          <div className="text-zinc-500 text-lg mt-1">
-            {formatTemp(probe1.target)}°
-          </div>
-        </button>
-        <button onClick={() => handleOpenModal('probe2', 'Probe 2 Alarm', probe2.target || 150)} className="bg-zinc-900 border border-zinc-800 rounded-xl p-4 flex flex-col items-center justify-center text-left w-full">
-          <div className="text-zinc-300 text-sm font-semibold mb-2 self-start">
-            Probe 2
-          </div>
-          <div className={cn("text-5xl font-bold", isProbePresent(probe2.temperature) ? "text-orange-500 [text-shadow:0_0_20px_rgba(249,115,22,0.6)]" : "text-zinc-500")}>
-            {formatTemp(probe2.temperature)}°
-          </div>
-          <div className="text-zinc-500 text-lg mt-1">
-            {formatTemp(probe2.target)}°
-          </div>
-        </button>
-        <button onClick={() => handleOpenModal('probe3', 'Probe 3 Alarm', probe3.target || 150)} className="bg-zinc-900 border border-zinc-800 rounded-xl p-4 flex flex-col items-center justify-center text-left w-full">
-          <div className="text-zinc-300 text-sm font-semibold mb-2 self-start">
-            Probe 3
-          </div>
-          <div className={cn("text-5xl font-bold", isProbePresent(probe3.temperature) ? "text-orange-500 [text-shadow:0_0_20px_rgba(249,115,22,0.6)]" : "text-zinc-500")}>
-            {formatTemp(probe3.temperature)}°
-          </div>
-          <div className="text-zinc-500 text-lg mt-1">
-            {formatTemp(probe3.target)}°
-          </div>
-        </button>
-        <button onClick={() => handleOpenModal('probe4', 'Probe 4 Alarm', probe4.target || 150)} className="bg-zinc-900 border border-zinc-800 rounded-xl p-4 flex flex-col items-center justify-center text-left w-full">
-          <div className="text-zinc-300 text-sm font-semibold mb-2 self-start">
-            Probe 4
-          </div>
-          <div className={cn("text-5xl font-bold", isProbePresent(probe4.temperature) ? "text-orange-500 [text-shadow:0_0_20px_rgba(249,115,22,0.6)]" : "text-zinc-500")}>
-            {formatTemp(probe4.temperature)}°
-          </div>
-          <div className="text-zinc-500 text-lg mt-1">
-            {formatTemp(probe4.target)}°
-          </div>
-        </button>
+        {probes.map(({ probeNumber, probe }) => {
+          const isUnplugged = probe.temperature === null;
+          return (
+            <button
+              key={probeNumber}
+              onClick={() => handleOpenModal(`probe${probeNumber}`, `${probe.label} Alarm`, probe.target || 150)}
+              className="bg-zinc-900 border border-zinc-800 rounded-xl p-4 flex flex-col items-center justify-center text-left w-full min-w-0"
+            >
+              <div className="text-zinc-300 text-sm font-semibold mb-2 self-start w-full truncate">
+                {probe.label}
+              </div>
+              {/* null means unplugged; any reading, 0° included, shows its number */}
+              <div className={cn("text-5xl font-bold", isUnplugged ? "text-zinc-500" : "text-orange-500 [text-shadow:0_0_20px_rgba(249,115,22,0.6)]")}>
+                {probe.temperature === null ? '--' : Math.round(probe.temperature)}°
+              </div>
+              <div className="text-zinc-500 text-lg mt-1">
+                {formatTemp(probe.target)}°
+              </div>
+            </button>
+          );
+        })}
       </div>
 
       {/* Historical Chart Section */}
@@ -476,7 +471,7 @@ export const SmokerDashboard: React.FC = () => {
                 tickLine={false}
                 allowDecimals={false}
                 tickFormatter={(value) => `${value}°`}
-                domain={[50, 350]}
+                domain={unit === 'C' ? [10, 175] : [50, 350]}
               />              
               <Tooltip
                 contentStyle={{
@@ -484,7 +479,7 @@ export const SmokerDashboard: React.FC = () => {
                   borderColor: '#27272a',
                   color: '#fff',
                 }}
-                formatter={(value, name) => [`${Math.round(Number(value))}°F`, name]}
+                formatter={(value, name) => [`${Math.round(Number(value))}°${unit}`, name]}
                 labelFormatter={(label) => {
                   return new Date(label).toLocaleTimeString([], { 
                     hour: '2-digit', 
@@ -498,7 +493,7 @@ export const SmokerDashboard: React.FC = () => {
                 stroke="#fdba74" 
                 strokeWidth={1.5} 
                 dot={false}
-                name="Probe 1"
+                name={probe1.label}
               />
               <Line 
                 type="monotone" 
@@ -506,7 +501,7 @@ export const SmokerDashboard: React.FC = () => {
                 stroke="#a1a1aa" 
                 strokeWidth={1.5} 
                 dot={false}
-                name="Probe 2"
+                name={probe2.label}
               />
               <Line 
                 type="monotone" 
@@ -514,7 +509,7 @@ export const SmokerDashboard: React.FC = () => {
                 stroke="#fb923c" 
                 strokeWidth={1.5} 
                 dot={false}
-                name="Probe 3"
+                name={probe3.label}
               />
               <Line 
                 type="monotone" 
@@ -522,7 +517,7 @@ export const SmokerDashboard: React.FC = () => {
                 stroke="#78716c" 
                 strokeWidth={1.5} 
                 dot={false}
-                name="Probe 4"
+                name={probe4.label}
               />
             </LineChart>
           </ResponsiveContainer>
