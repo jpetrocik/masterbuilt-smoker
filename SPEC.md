@@ -32,7 +32,8 @@ PWA stays separate from HA; whether it should ever use HA's API is left for late
 - No maximum cook time: without a timer, a cook runs until it is stopped, however it was started (HA, server,
   keypad). A firmware limit (e.g. 24 h) may be decided later on `fw/v2`; this spec doesn't add one. (Decided
   2026-12-17.)
-- Bad input fails safe: a `setTemp` that isn't a whole integer turns the heat off (decided 2026-12-17).
+- Bad input fails safe: a `targetTemp` that isn't a number with at most one decimal turns the heat off
+  (decided 2026-12-17; one decimal since #14).
 - Keep the firmware simple: no extra state or layers beyond what each item below needs.
 
 ## Dependencies
@@ -60,7 +61,7 @@ Today Wi-Fi credentials are compiled in (`secrets.h`) and so is `MQTT_SERVER "mq
 A board in someone else's house has to be set up by its owner.
 
 - **Settings stored in NVS** (`Preferences`): Wi-Fi SSID and password, broker host, port, username,
-  password, device name, temperature unit. Compile-time values become defaults only.
+  password, device name, LCD display unit. Compile-time values become defaults only.
 - **First boot (no Wi-Fi settings stored), and only then:** start a setup access point (`Smoker-<chipId>`)
   with a captive portal page for the settings above. WiFiManager provides this with custom fields for the
   MQTT settings. The LCD shows the directions: "Connect your phone to Wi-Fi network Smoker-<chipId>; the setup
@@ -82,16 +83,12 @@ A board in someone else's house has to be set up by its owner.
   the hostname.
 - **mDNS hostname** from the device name, e.g. `smoker.local` or `backyard-smoker.local`; if that is taken,
   `<name>-<chipId>.local`. Used to find the device web page and for OTA.
-- **Unit setting at runtime:** `FAHRENHEIT` becomes a stored setting (default °F). It sets what the LCD
-  and the status JSON use. HA converts to the user's unit system itself, as long as discovery states the
-  unit (see 3). Rules (decided 2026-12-18):
-  - Commands are read in the display unit (`setTemp=225` is 225 °F while the unit is °F), as today; discovery
-    declares the same unit, so HA sends values in it.
-  - Everything stored in NVS (last target, settings) is °C, like all temperatures inside the firmware, so a
-    unit change never changes a stored value.
-  - On a unit change the device republishes discovery with the new unit. HA's long-term statistics for the
-    temperature sensors then report a unit change and offer a one-click fix; accepted, since the unit is
-    normally set once.
+- **Units (#14, merged 2026-12-20):** the wire is always °C. The status sends temperatures and targets in °C
+  with one decimal and has no `unit` field; commands are read as °C with at most one decimal. Discovery
+  always declares °C, and HA converts to each user's unit system itself.
+  - The display unit (`displayUnit` in the settings module, #24, default °F) only changes what the LCD shows.
+    It never reaches MQTT, so changing it doesn't touch discovery or HA's statistics.
+  - Everything stored in NVS (last target, settings) is °C, like all temperatures inside the firmware.
 
 ## 2. Topics
 
@@ -101,7 +98,7 @@ Base topic: `smoker/<chipId>`.
 |---|---|---|---|
 | `smoker/<chipId>/status` | device → | yes | JSON, as today |
 | `smoker/<chipId>/presence` | device → | yes | `online` / `offline` |
-| `smoker/<chipId>/set/<key>` | → device | **never** | plain value, e.g. `225` |
+| `smoker/<chipId>/set/<key>` | → device | **never** | plain value, e.g. `107.2` (°C) |
 | `smoker/<chipId>/command` | → device | never | legacy `key=value`, kept until the server moves to `set/` |
 | `smoker/<chipId>/event` | device → | **never** | event name, e.g. `probe1_at_target` (see "Device triggers") |
 | `smoker/<chipId>/update` | device → | yes | firmware update state JSON (see 7) |
@@ -156,17 +153,17 @@ describes the device and all its entities, so adding or removing an entity is on
       "temp_stat_t": "smoker/<chipId>/status",
       "temp_stat_tpl": "{{ value_json.smokerTarget if value_json.smokerTarget > 0 else value_json.lastTarget }}",
       "temp_cmd_t": "smoker/<chipId>/set/targetTemp",
-      "temp_cmd_tpl": "{{ value | int }}",
+      "temp_cmd_tpl": "{{ value | round(1) }}",
       "act_t": "smoker/<chipId>/status",
       "act_tpl": "{{ 'off' if value_json.smokerTarget == 0 else ('heating' if value_json.dutyCycle > 0 else 'idle') }}",
-      "temp_unit": "F",
-      "min_temp": 75, "max_temp": 275, "temp_step": 1, "precision": 1.0
+      "temp_unit": "C",
+      "min_temp": 23.9, "max_temp": 135, "temp_step": 0.1, "precision": 0.1
     },
     "probe1_temperature": {
       "p": "sensor",
       "uniq_id": "smoker_<chipId>_probe1_temperature",
       "name": "Probe 1",
-      "dev_cla": "temperature", "stat_cla": "measurement", "unit_of_meas": "°F",
+      "dev_cla": "temperature", "stat_cla": "measurement", "unit_of_meas": "°C",
       "val_tpl": "{{ value_json.probe1Temperature }}"
     }
   }
@@ -183,7 +180,7 @@ their name in the manufacturer field would present it as one.
 |---|---|---|---|
 | Smoker | `climate` | `smokerTemperature`, `smokerTarget`, `dutyCycle`; `set/mode`, `set/targetTemp` | Shows as a thermostat. Action is heating/idle/off. |
 | Probe 1–4 temperature | `sensor` (temperature) | `probeNTemperature` | `null` when unplugged (see 6); see "Probes" |
-| Probe 1–4 target | `number` (temperature, box) | `probeNTarget`; `set/probeNTarget` | 0 = no target; range 75–225 °F |
+| Probe 1–4 target | `number` (temperature, box) | `probeNTarget`; `set/probeNTarget` | 0 = no target; range 23.9–107.2 °C (75–225 °F) |
 | Probe 1–4 at target | `binary_sensor` | `probeNAlarm` | For automation conditions; the trigger is a device trigger |
 | Probe 1–4 label | `text` | `probeNLabel`; `set/probeNLabel` | `entity_category: config`; see 6 |
 | Cook timer | `number` (minutes, box) | `set/cookTime` | 0 ends the cook at once (current behaviour) |
@@ -198,13 +195,14 @@ their name in the manufacturer field would present it as one.
 | PID Kp, Ki, Kd | `number` | `set/kp`… | config, `enabled_by_default: false` |
 | Firmware | `update` | `smoker/<chipId>/update` | see 7 |
 
-**Whole-number commands.** HA sends climate and `number` values as decimals (`225.0`), which the firmware
-treats as invalid (see 5) and, for the smoker target, as heat off. Every climate temperature command and every
-`number` entity therefore has a command template, `temp_cmd_tpl` / `cmd_tpl: "{{ value | int }}"`, so HA sends
-`225`. The firmware rule stays strict. (Decided 2026-12-17.)
+**One-decimal commands.** The firmware accepts at most one decimal (see 5); anything else turns the smoker
+heat off. HA may send more digits after converting from the user's unit, so every climate temperature command
+and every temperature `number` entity has a command template, `temp_cmd_tpl` / `cmd_tpl:
+"{{ value | round(1) }}"`, so 225 °F reaches the device as `107.2`. Non-temperature numbers (`cookTime`) keep
+`"{{ value | int }}"`. The firmware rule stays strict. (Decided 2026-12-17, one decimal since #14.)
 
-The unit in every temperature entity follows the stored unit setting; ranges come from `MIN_TEMP`/`MAX_TEMP`
-converted to that unit.
+Every temperature entity declares °C; ranges are `MIN_TEMP`/`MAX_TEMP` and `MIN_PROBE_TARGET`/`MAX_PROBE_TARGET`
+from `config.h`, in °C.
 
 ### Probes
 
@@ -295,10 +293,11 @@ is needed.
 HA sends `set/mode` and `set/targetTemp` separately.
 
 - `mode=off`: `endCook()`, as `setTemp=0` does.
-- `mode=heat` from off: start the cook at the last target the user set, or 225 °F (107 °C) if none has ever
-  been set. The last target is one stored value, `lastTargetTemperature`, kept in NVS so it survives power
+- `mode=heat` from off: start the cook at the last target the user set, or 107.2 °C (225 °F) if none has
+  ever been set. The last target is one stored value, `lastTargetTemp` (NVS keys are at most 15 characters),
+  kept in NVS through the settings module (#24) so it survives power
   loss; it is written only when a new non-zero target is set. (Decided 2026-12-17.)
-- While off, the climate entity reports `lastTargetTemperature` as its target, so the HA card reads "Off, set
+- While off, the climate entity reports `lastTargetTemp` as its target, so the HA card reads "Off, set
   to 225" instead of a target of 0 below the allowed range. The status JSON gets a `lastTarget` field for
   this, and `temp_stat_tpl` uses it while `smokerTarget` is 0.
 - `targetTemp=<n>` while off: sets the target and starts the cook (same as `setTemp` today).
@@ -306,11 +305,12 @@ HA sends `set/mode` and `set/targetTemp` separately.
 
 ## 5. Command validation
 
-One parser for whole integers (`strtol`, end pointer at end of string), used by every numeric command:
+Temperatures use the one-decimal °C parser from #14 (`parseTenths`, `^[+-]?\d+(\.\d)?$`); `cookTime` uses
+the whole-integer parser:
 
-| Command | Not a whole integer | Out of range |
+| Command | Doesn't parse | Out of range |
 |---|---|---|
-| `targetTemp` / `setTemp` | heat off (`endCook()`) | ignored |
+| `targetTemp` | heat off (`endCook()`) | ignored |
 | `probeNTarget` | ignored | ignored |
 | `cookTime` | ignored | negative → 0 |
 | `kp`, `ki`, `kd` | ignored (floats, `strtod`) | ignored |
@@ -324,7 +324,7 @@ One parser for whole integers (`strtol`, end pointer at end of string), used by 
 - **Labels:** add `probeNLabel`, and keep labels in NVS. Today they live only in the LCD widget, so HA (and the
   server after a reboot) can't read them back.
 - **Diagnostics:** add `rssi`, `ip`, `uptime`.
-- **Unit:** add `unit` (`F`/`C`), so the server and HA templates never guess.
+- **Unit:** none. Since #14 the status is always °C, so the server and HA templates never guess.
 - **Optional, NTP:** with wall-clock time the device can send `cookEndsAt` (ISO 8601), which HA shows as a live
   countdown. Without it, the duration sensors are enough.
 
@@ -386,7 +386,7 @@ A `homeassistant/blueprints/` folder in this repo, imported with one click from 
   rejoins on its own.
 - A wrongly signed or unsigned image is rejected and the board keeps running its current firmware.
 - Check: device appears with all entities; thermostat controls the cook; changing the target on the HA
-  thermostat card and on each `number` keeps the cook running at the new value (whole-number templates); mode off ends the cook; HA restart
+  thermostat card and on each `number` keeps the cook running at the new value (one-decimal templates, also with HA set to °F); mode off ends the cook; HA restart
   republishes discovery; broker loss shows the device unavailable and the cook continues; each device trigger
   fires once (a probe held at its target fires once, not every sample); an HA restart fires no events; invalid values on
   each `set/` topic behave as in 5; update refused during a cook.
