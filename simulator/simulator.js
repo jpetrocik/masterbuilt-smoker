@@ -310,7 +310,8 @@ function clearHold() {
 
 // Probe and temperature set, not triggered yet
 function isHoldArmed() {
-  return state.hold.probe >= 1 && state.hold.probe <= PROBE_COUNT && state.hold.temp >= HOLD_MIN_TEMP && !state.hold.active;
+  return state.hold.probe >= 1 && state.hold.probe <= PROBE_COUNT &&
+    state.hold.temp >= HOLD_MIN_TEMP && state.hold.temp <= MAX_TEMP && !state.hold.active;
 }
 
 // Sets the cabinet target of a running or starting cook. A new target restarts the
@@ -372,7 +373,12 @@ function setTargetTemperature(value) {
 
 // holdProbe: 0 turns Auto-Hold off, 1..PROBE_COUNT is stored, anything else is ignored.
 // Never starts a cook; a new probe while active is stored and doesn't trigger again.
+// Ignored while aborted (the abort's endCook() already turned Auto-Hold off).
 function setHoldProbe(value) {
+  if (state.abort.active) {
+    console.log('Aborted: restart the simulator to clear');
+    return;
+  }
   const probe = parseWholeNumber(value);
   if (probe === 0) {
     clearHold();
@@ -384,15 +390,19 @@ function setHoldProbe(value) {
 }
 
 // holdTemp (°C): 0 turns Auto-Hold off, HOLD_MIN_TEMP..MAX_TEMP is stored, anything else
-// is ignored. Never starts a cook; while active it also moves the cabinet target.
+// is ignored. Never starts a cook; while active it also moves the cabinet target. Ignored while aborted.
 function setHoldTemp(value) {
+  if (state.abort.active) {
+    console.log('Aborted: restart the simulator to clear');
+    return;
+  }
   const requestedTemp = parseTemperature(value);
   if (requestedTemp === 0) {
     clearHold();
     console.log('Auto-Hold off');
   } else if (requestedTemp !== null && requestedTemp >= HOLD_MIN_TEMP && requestedTemp <= MAX_TEMP) {
     state.hold.temp = requestedTemp;
-    if (state.hold.active) {
+    if (state.hold.active && state.targetTemperature > 0) {
       changeTargetTemperature(requestedTemp, Date.now());
     }
     console.log(`Set Auto-Hold temperature: ${requestedTemp}°C`);

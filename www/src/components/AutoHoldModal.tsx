@@ -19,6 +19,7 @@ interface AutoHoldModalProps {
   currentProbe: number; // 0 when off
   currentTemp: number; // whole display degrees
   isOn: boolean; // armed or active, so there is something to turn off
+  isActive: boolean; // holding: only the temperature can change
   unit: TemperatureUnit;
   tempRange: TargetRange;
 }
@@ -34,6 +35,7 @@ export const AutoHoldModal = ({
   currentProbe,
   currentTemp,
   isOn,
+  isActive,
   unit,
   tempRange,
 }: AutoHoldModalProps) => {
@@ -50,7 +52,8 @@ export const AutoHoldModal = ({
   if (!isOpen) return null;
 
   const selectedProbe = probes.find(probe => probe.probeNumber === holdProbe);
-  const canSave = selectedProbe?.hasTarget ?? false;
+  // While holding the probe has done its job: its target may since have been cleared
+  const canSave = isActive || (selectedProbe?.hasTarget ?? false);
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
@@ -62,23 +65,31 @@ export const AutoHoldModal = ({
           When the probe reaches its target, the smoker drops to the hold temperature.
         </p>
 
-        <div className="grid grid-cols-2 gap-2 mb-2">
-          {probes.map(probe => (
-            <button
-              key={probe.probeNumber}
-              onClick={() => setHoldProbe(probe.probeNumber)}
-              className={cn(
-                'rounded-xl py-2 px-3 text-sm font-semibold truncate',
-                probe.probeNumber === holdProbe ? 'bg-orange-600 text-white' : 'bg-gray-700 text-gray-200'
-              )}
-            >
-              {probe.label}
-            </button>
-          ))}
-        </div>
-        <div className="h-5 mb-4 text-sm text-amber-400 text-center">
-          {!canSave && 'Set a target on this probe first'}
-        </div>
+        {isActive ? (
+          <p className="mb-6 text-sm text-orange-400 text-center truncate">
+            Holding: {selectedProbe?.label} reached its target
+          </p>
+        ) : (
+          <>
+            <div className="grid grid-cols-2 gap-2 mb-2">
+              {probes.map(probe => (
+                <button
+                  key={probe.probeNumber}
+                  onClick={() => setHoldProbe(probe.probeNumber)}
+                  className={cn(
+                    'rounded-xl py-2 px-3 text-sm font-semibold truncate',
+                    probe.probeNumber === holdProbe ? 'bg-orange-600 text-white' : 'bg-gray-700 text-gray-200'
+                  )}
+                >
+                  {probe.label}
+                </button>
+              ))}
+            </div>
+            <div className="h-5 mb-4 text-sm text-amber-400 text-center">
+              {!canSave && 'Set a target on this probe first'}
+            </div>
+          </>
+        )}
 
         <div className="mb-8">
           <TemperatureStepper

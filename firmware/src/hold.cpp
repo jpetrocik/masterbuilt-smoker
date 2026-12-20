@@ -55,7 +55,8 @@ void hold_clearIfActive(HoldState &hold)
 
 bool hold_isArmed(const HoldState &hold)
 {
-  return hold.probe >= 1 && hold.probe <= PROBE_COUNT && hold.temp >= HOLD_MIN_TEMP && !hold.active;
+  return hold.probe >= 1 && hold.probe <= PROBE_COUNT && hold.temp >= HOLD_MIN_TEMP && hold.temp <= MAX_TEMP &&
+         !hold.active;
 }
 
 bool hold_shouldTrigger(const HoldState &hold, bool probeAtTarget)

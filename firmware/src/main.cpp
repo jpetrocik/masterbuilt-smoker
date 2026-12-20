@@ -229,7 +229,9 @@ void changeTargetTemperature(double newTargetTemp)
 void checkHold()
 {
   HoldState &hold = currentSmokerState.hold;
-  if (currentSmokerState.abort.active || currentSmokerState.targetTemperature <= 0 || !hold_isArmed(hold))
+  // pendingAbort: an abort found by this sensor read, carried out later in loop()
+  if (currentSmokerState.abort.active || pendingAbort.active || currentSmokerState.targetTemperature <= 0 ||
+      !hold_isArmed(hold))
   {
     return;
   }
@@ -283,18 +285,29 @@ void setTargetTemperature(const char *value)
 }
 
 // holdProbe: see hold_setProbe(). Never starts a cook; a new probe while the
-// hold is active is stored and doesn't trigger again.
+// hold is active is stored and doesn't trigger again. Ignored while aborted (the
+// abort's endCook() already turned Auto-Hold off).
 void setHoldProbe(const char *value)
 {
+  if (currentSmokerState.abort.active)
+  {
+    Serial.println("Aborted: unplug the smoker to clear");
+    return;
+  }
   hold_setProbe(currentSmokerState.hold, value);
 }
 
 // holdTemp: see hold_setTemp(). Never starts a cook; while the hold is active a
-// new temperature also moves the cabinet target to it.
+// new temperature also moves the cabinet target to it. Ignored while aborted.
 void setHoldTemp(const char *value)
 {
+  if (currentSmokerState.abort.active)
+  {
+    Serial.println("Aborted: unplug the smoker to clear");
+    return;
+  }
   HoldState &hold = currentSmokerState.hold;
-  if (hold_setTemp(hold, value) && hold.active)
+  if (hold_setTemp(hold, value) && hold.active && currentSmokerState.targetTemperature > 0)
   {
     changeTargetTemperature(hold.temp);
   }
@@ -523,7 +536,8 @@ void loop(void)
 
     // Save the cook to RTC memory each read (500 ms) so a watchdog, crash or OTA
     // reset can resume it (review S1). It only uses this block for its timing.
-    if (currentSmokerState.targetTemperature > 0)
+    // Not on the read that found an abort: endCook() below clears the saved cook.
+    if (currentSmokerState.targetTemperature > 0 && !pendingAbort.active)
     {
       resume_save(&currentSmokerState, now);
     }

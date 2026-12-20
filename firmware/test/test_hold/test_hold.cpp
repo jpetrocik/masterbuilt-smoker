@@ -85,6 +85,17 @@ void test_arm()
   TEST_ASSERT_FALSE(hold_isArmed(hold)); // no probe yet
 }
 
+// A state not set through hold_setTemp() (a resume) outside the range is not armed
+void test_not_armed_out_of_range()
+{
+  HoldState hold = armed(1, "65.6");
+  hold.temp = MAX_TEMP + 0.1;
+  TEST_ASSERT_FALSE(hold_isArmed(hold));
+  TEST_ASSERT_FALSE(hold_shouldTrigger(hold, true));
+  hold.temp = HOLD_MIN_TEMP - 0.1;
+  TEST_ASSERT_FALSE(hold_isArmed(hold));
+}
+
 void test_trigger()
 {
   HoldState hold = armed(1, "65.6");
@@ -149,6 +160,7 @@ int main()
   RUN_TEST(test_temp_range);
   RUN_TEST(test_zero_disarms);
   RUN_TEST(test_arm);
+  RUN_TEST(test_not_armed_out_of_range);
   RUN_TEST(test_trigger);
   RUN_TEST(test_no_trigger_when_not_armed);
   RUN_TEST(test_manual_target_while_armed_keeps_hold);

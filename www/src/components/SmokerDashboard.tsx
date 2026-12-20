@@ -133,12 +133,15 @@ export const SmokerDashboard: React.FC = () => {
     });
   };
 
-  // The firmware wants holdTemp before holdProbe arms the hold with both set
+  // holdTemp first, so holdProbe arms the hold with both set. While holding only the
+  // temperature changes: a new probe would be stored without arming again.
   const handleSetHold = (newHoldProbe: number, displayHoldTemp: number) => {
     const newHoldTemp = fromDisplayTemp(displayHoldTemp, displayUnit);
-    useSmokerStore.getState().setHold(newHoldProbe, newHoldTemp);
+    useSmokerStore.getState().setHold(holdActive ? holdProbe : newHoldProbe, newHoldTemp);
     sendCommand({ action: 'command', commandKey: 'setHoldTemp', commandValue: newHoldTemp.toString() });
-    sendCommand({ action: 'command', commandKey: 'setHoldProbe', commandValue: newHoldProbe.toString() });
+    if (!holdActive) {
+      sendCommand({ action: 'command', commandKey: 'setHoldProbe', commandValue: newHoldProbe.toString() });
+    }
   };
 
   const handleTurnOffHold = () => {
@@ -344,6 +347,7 @@ export const SmokerDashboard: React.FC = () => {
         currentProbe={holdProbe}
         currentTemp={modalTarget(holdTemp, DEFAULT_HOLD_TEMP)}
         isOn={isHoldOn}
+        isActive={holdActive}
         unit={displayUnit}
         tempRange={HOLD_TEMP_RANGE[displayUnit]}
       />

@@ -167,7 +167,11 @@ export const useSmokerStore = create<SmokerState>((set, get) => ({
     set({ isOnline: status });
   },
 
-  setSmokerTarget: (target: number) => set({ smokerTarget: target }),
+  // Like the firmware: turning off, or a target set by hand while holding, ends Auto-Hold
+  setSmokerTarget: (target: number) =>
+    set(state => target === 0 || state.holdActive
+      ? { smokerTarget: target, holdProbe: 0, holdTemp: 0, holdActive: false }
+      : { smokerTarget: target }),
 
   setProbeTarget: (probeNumber: ProbeNumber, target: number) => {
     set(state => {
@@ -189,8 +193,11 @@ export const useSmokerStore = create<SmokerState>((set, get) => ({
   setCookTimer: (totalSeconds: number) => set({ cookTimer: totalSeconds }),
 
   // 0, 0 turns Auto-Hold off; the device keeps holdActive until its next status
+  // A new temperature while holding also moves the smoker target
   setHold: (holdProbe: number, holdTemp: number) =>
-    set(holdProbe === 0 ? { holdProbe: 0, holdTemp: 0, holdActive: false } : { holdProbe, holdTemp }),
+    set(state => holdProbe === 0
+      ? { holdProbe: 0, holdTemp: 0, holdActive: false }
+      : state.holdActive ? { holdProbe, holdTemp, smokerTarget: holdTemp } : { holdProbe, holdTemp }),
 
   setIsConnecting: (status: boolean) => set({ isConnecting: status }),
 }));
