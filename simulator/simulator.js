@@ -53,6 +53,8 @@ const MAX_TEMP = 135.0; // 275 F, highest accepted cabinet target
 const MIN_PROBE_TARGET = 23.9; // 75 F
 const MAX_PROBE_TARGET = 107.2; // 225 F
 const CANNOT_REACH_TARGET_DUTY = 0.99;
+const SENSOR_READ_INTERVAL_MS = 500;
+const SENSOR_ERROR_LIMIT = 3; // bad samples in a row before an input is open or failed
 const PROBE_LABEL_LENGTH = 12; // bytes
 
 // Boot reasons and abort reasons the firmware sends (firmware/src/resume.cpp, status.h)
@@ -71,7 +73,8 @@ const resumeCook = parseResumeCook(config.resumeCook ?? null);
 // Abort abortAfterSeconds after start with this reason; "adc" aborts at start (a failed ADC start). null: never.
 let abortReason = config.abortReason ?? null;
 if (abortReason !== null && !SIMULATED_ABORT_REASONS.includes(abortReason)) {
-  console.warn(`Invalid abortReason "${abortReason}", no abort simulated.`);
+  const hint = abortReason === 'cabinetSensor' ? ' (for "cabinetSensor", set cabinetSensorFaultAfterSeconds)' : '';
+  console.warn(`Invalid abortReason "${abortReason}", no abort simulated${hint}.`);
   abortReason = null;
 }
 let abortAfterSeconds = config.abortAfterSeconds ?? 60;
@@ -80,6 +83,16 @@ if (!isNonNegativeNumber(abortAfterSeconds)) {
   abortAfterSeconds = 60;
 }
 const abortAtMs = abortReason === 'adc' ? 0 : abortAfterSeconds * 1000;
+// The cabinet sensor fails (open or shorted) this many seconds after start and stays failed. null: never.
+let cabinetSensorFaultAfterSeconds = config.cabinetSensorFaultAfterSeconds ?? null;
+if (cabinetSensorFaultAfterSeconds !== null && !isNonNegativeNumber(cabinetSensorFaultAfterSeconds)) {
+  console.warn(`Invalid cabinetSensorFaultAfterSeconds "${cabinetSensorFaultAfterSeconds}", no cabinet sensor fault simulated.`);
+  cabinetSensorFaultAfterSeconds = null;
+}
+// The fault starts at cabinetSensorFaultStartMs; the reading is gone, and the smoker aborts, at cabinetSensorFaultAtMs
+const cabinetSensorFaultStartMs = cabinetSensorFaultAfterSeconds === null ? null : cabinetSensorFaultAfterSeconds * 1000;
+const cabinetSensorFaultAtMs = cabinetSensorFaultStartMs === null ? null :
+  cabinetSensorFaultStartMs + SENSOR_ERROR_LIMIT * SENSOR_READ_INTERVAL_MS;
 const startTime = Date.now();
 
 // MQTT Topics
@@ -201,6 +214,7 @@ console.log(`Unit: ${unit}`);
 console.log(`Active Probes: ${activeProbes}`);
 console.log(`Max Cabinet Temp: ${maxCabinetTemp === null ? 'none' : `${maxCabinetTemp}°${unit}`}`);
 console.log(`Abort: ${abortReason === null ? 'none' : abortReason === 'adc' ? 'adc (at start)' : `${abortReason} after ${abortAtMs / 1000} s`}`);
+console.log(`Cabinet Sensor Fault: ${cabinetSensorFaultAfterSeconds === null ? 'none' : `after ${cabinetSensorFaultAfterSeconds} s`}`);
 console.log(`Presence Topic: ${presenceTopic}`);
 console.log(`Status Topic: ${statusTopic}`);
 console.log(`Command Topics: ${setTopic}, ${commandTopic} (legacy)`);
@@ -419,12 +433,35 @@ function checkCannotReachTarget(now) {
   }
 }
 
+// A failed cabinet sensor, after SENSOR_ERROR_LIMIT bad samples in a row: the cabinet
+// has no reading and, unless already aborted, the smoker aborts
+function failCabinetSensor() {
+  state.temperature = null;
+  console.log('Cabinet sensor fault');
+  if (!state.abort.active) {
+    abort('cabinetSensor');
+  }
+}
+
 // Advance the simulation by one publish interval
 function simulate() {
   const now = Date.now();
 
-  if (abortReason !== null && !state.abort.active && now - startTime >= abortAtMs) {
+  const elapsedMs = now - startTime;
+
+  // The configured abort and the cabinet sensor fault, when due. Both due in this
+  // tick: the earlier one first (the configured abort on a tie), so it gives the reason.
+  const abortDue = abortReason !== null && !state.abort.active && elapsedMs >= abortAtMs;
+  const cabinetFaultDue = cabinetSensorFaultAtMs !== null && state.temperature !== null && elapsedMs >= cabinetSensorFaultAtMs;
+  const cabinetFaultFirst = cabinetFaultDue && !(abortDue && abortAtMs <= cabinetSensorFaultAtMs);
+  if (cabinetFaultFirst) {
+    failCabinetSensor();
+  }
+  if (abortDue && !state.abort.active) {
     abort(abortReason);
+  }
+  if (cabinetFaultDue && !cabinetFaultFirst) {
+    failCabinetSensor();
   }
 
   if (state.timerSet && now - state.timerStart >= state.timerDurationMs) {
@@ -435,7 +472,9 @@ function simulate() {
   if (state.targetTemperature > 0) {
     // Cabinet heats one degree per interval, up to the target (and maxCabinetTemp)
     const ceiling = maxCabinetTemp === null ? state.targetTemperature : Math.min(state.targetTemperature, maxCabinetTemp);
-    if (state.temperature < ceiling && now >= state.smokerNextIncrementTime) {
+    // From the fault start the last cabinet reading holds until it is gone
+    const cabinetReadingHeld = cabinetSensorFaultStartMs !== null && elapsedMs >= cabinetSensorFaultStartMs;
+    if (!cabinetReadingHeld && state.temperature < ceiling && now >= state.smokerNextIncrementTime) {
       state.temperature = Math.min(ceiling, state.temperature + 1);
     }
 
