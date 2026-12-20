@@ -63,7 +63,8 @@ Edit `config.json`:
   `"reference"` (the +3V3 reference failed: the cabinet and probe temperatures turn `null`) or
   `"adc"` (the ADC failed to start: aborted from the start, every temperature `null`, nothing
   resumed). As the firmware, an abort ends the cook, the heat stays off, a non-zero `targetTemp` is
-  ignored, and it stays aborted until the simulator is restarted
+  ignored, and it stays aborted until the simulator is restarted. For a `"cabinetSensor"` abort, set
+  `cabinetSensorFaultAfterSeconds`
 - **abortAfterSeconds**: seconds after start before the abort (default 60; not used by `"adc"`)
 - **cabinetSensorFaultAfterSeconds**: seconds after start before the cabinet sensor fails, open or
   shorted, and stays failed (default `null`, never). As the firmware, the last reading holds for 1.5 s
