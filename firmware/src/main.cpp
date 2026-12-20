@@ -6,7 +6,6 @@
 #include "server.h"
 #include "interface.h"
 #include "status.h"
-#include "units.h"
 #include "debug.h"
 #include "sensors.h"
 #include "heater.h"
@@ -225,20 +224,59 @@ bool parseDecimal(const char *text, double &number)
   return end != text && *end == '\0' && isfinite(number);
 }
 
-// True when a temperature in the display unit lies in minCelsius..maxCelsius,
-// compared in whole display degrees (75 F is 23.89 C, below MIN_TEMP's 23.9).
-bool inLocalRange(long localTemperature, double minCelsius, double maxCelsius)
+// True with the number in tenths when text is a decimal with at most one
+// digit after the point (^[+-]?\d+(\.\d)?$) and nothing else. Parsed as an
+// integer to avoid float edge cases; a huge number stops growing at 10000000
+// tenths, which is still out of every range.
+bool parseTenths(const char *text, long &tenths)
 {
-  return localTemperature >= units_toLocalTemperature(minCelsius) &&
-         localTemperature <= units_toLocalTemperature(maxCelsius);
+  const char *p = text;
+  bool negative = *p == '-';
+  if (*p == '+' || *p == '-')
+  {
+    p++;
+  }
+  if (!isdigit((unsigned char)*p))
+  {
+    return false;
+  }
+  tenths = 0;
+  while (isdigit((unsigned char)*p))
+  {
+    if (tenths < 1000000)
+    {
+      tenths = tenths * 10 + (*p - '0');
+    }
+    p++;
+  }
+  tenths *= 10;
+  if (*p == '.')
+  {
+    p++;
+    if (!isdigit((unsigned char)*p))
+    {
+      return false;
+    }
+    tenths += *p - '0';
+    p++;
+  }
+  if (*p != '\0')
+  {
+    return false;
+  }
+  if (negative)
+  {
+    tenths = -tenths;
+  }
+  return true;
 }
 
-// targetTemp: the cabinet target in the display unit; 0 or anything that isn't
-// a whole integer ends the cook, to fail safe; out of range is ignored.
+// targetTemp: the cabinet target in °C, at most one decimal; 0 ends the cook,
+// and so does anything that doesn't parse, to fail safe; out of range is ignored.
 void setTargetTemperature(const char *value)
 {
-  long requestedTemp;
-  if (!parseWholeNumber(value, requestedTemp) || requestedTemp == 0)
+  long tenths;
+  if (!parseTenths(value, tenths) || tenths == 0)
   {
     endCook();
     return;
@@ -250,12 +288,11 @@ void setTargetTemperature(const char *value)
     return;
   }
 
-  if (!inLocalRange(requestedTemp, MIN_TEMP, MAX_TEMP))
+  double newTargetTemp = tenths / 10.0;
+  if (newTargetTemp < MIN_TEMP || newTargetTemp > MAX_TEMP)
   {
     return;
   }
-
-  double newTargetTemp = units_fromLocalTemperature(requestedTemp);
 
   // Starting from off starts the cook time
   if (currentSmokerState.targetTemperature == 0.0)
@@ -290,22 +327,23 @@ void setCookTime(const char *value)
   currentSmokerState.timerDuration = (unsigned long)minutes * 60000UL;
 }
 
-// probeNTarget: in the display unit, MIN_PROBE_TARGET..MAX_PROBE_TARGET; 0
-// clears it; anything else is ignored.
+// probeNTarget: in °C, at most one decimal, MIN_PROBE_TARGET..MAX_PROBE_TARGET;
+// 0 clears it; anything else is ignored.
 void setProbeTarget(int probe, const char *value)
 {
-  long requestedTemp;
-  if (!parseWholeNumber(value, requestedTemp))
+  long tenths;
+  if (!parseTenths(value, tenths))
   {
     return;
   }
-  if (requestedTemp == 0)
+  double requestedTemp = tenths / 10.0;
+  if (tenths == 0)
   {
     currentSmokerState.targetProbe[probe] = 0;
   }
-  else if (inLocalRange(requestedTemp, MIN_PROBE_TARGET, MAX_PROBE_TARGET))
+  else if (requestedTemp >= MIN_PROBE_TARGET && requestedTemp <= MAX_PROBE_TARGET)
   {
-    currentSmokerState.targetProbe[probe] = units_fromLocalTemperature(requestedTemp);
+    currentSmokerState.targetProbe[probe] = requestedTemp;
   }
 }
 
