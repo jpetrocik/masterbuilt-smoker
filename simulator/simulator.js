@@ -31,7 +31,6 @@ const PROBE_COUNT = 4;
 const smokerId = smokerIdArgValue ? smokerIdArgValue : config.smokerId || 'smoker123';
 const mqttBroker = config.mqttBroker || 'mqtt://localhost:1883';
 const publishInterval = config.publishInterval || 5000;
-const unit = config.unit === 'C' ? 'C' : 'F';
 // Probes 1..activeProbes are plugged in; the others are unplugged (temperature null)
 let activeProbes = config.activeProbes ?? PROBE_COUNT;
 if (activeProbesArgValue !== null) {
@@ -42,7 +41,7 @@ if (activeProbesArgValue !== null) {
     console.warn(`Invalid value for --probes. Using default or config value (${activeProbes}).`);
   }
 }
-// The cabinet can't heat past this (display unit); set it below the target to
+// The cabinet can't heat past this (°C); set it below the target to
 // simulate a smoker that cannot reach its target. null: no limit.
 const maxCabinetTemp = config.maxCabinetTemp ?? null;
 const cannotReachTargetMs = (config.cannotReachTargetMinutes ?? 30) * 60 * 1000;
@@ -62,14 +61,10 @@ const commandTopic = `smoker/${smokerId}/command`; // legacy: setKey=value
 const setTopicPrefix = `smoker/${smokerId}/set/`;
 const setTopic = `${setTopicPrefix}+`;
 
-// Whole display degrees, like the firmware's units_toLocalTemperature()
-function toLocalTemperature(celsius) {
-  return Math.round(unit === 'F' ? celsius * 1.8 + 32 : celsius);
-}
+const AMBIENT = MIN_TEMP;
+const TEMPERATURE_STEP = 0.5; // °C per increment, about 1 °F
 
-const AMBIENT = toLocalTemperature(MIN_TEMP);
-
-// Simulator state. Temperatures are in the display unit.
+// Simulator state. Temperatures are in °C.
 const state = {
   temperature: AMBIENT,
   targetTemperature: 0, // 0 = off
@@ -158,15 +153,15 @@ function parseWholeNumber(text) {
   return /^[+-]?\d+$/.test(text) ? parseInt(text, 10) : null;
 }
 
+// A number with at most 1 decimal digit and nothing else, or null, like the firmware's parser
+function parseTemperature(text) {
+  return /^[+-]?\d+(\.\d)?$/.test(text) ? Number(text) : null;
+}
+
 // A finite decimal number and nothing else, or null
 function parseDecimal(text) {
   const number = Number(text);
   return text.trim() !== '' && Number.isFinite(number) ? number : null;
-}
-
-// A display-unit temperature within minCelsius..maxCelsius, compared in whole display degrees
-function inLocalRange(localTemperature, minCelsius, maxCelsius) {
-  return localTemperature >= toLocalTemperature(minCelsius) && localTemperature <= toLocalTemperature(maxCelsius);
 }
 
 function endCook() {
@@ -177,16 +172,16 @@ function endCook() {
   state.timerSet = false;
 }
 
-// targetTemp: 0 or anything that isn't a whole integer ends the cook; out of range is ignored
+// targetTemp (°C): 0 or anything that isn't a 1-decimal number ends the cook; out of range is ignored
 function setTargetTemperature(value) {
-  const requestedTemp = parseWholeNumber(value);
+  const requestedTemp = parseTemperature(value);
   if (requestedTemp === null || requestedTemp === 0) {
     endCook();
     console.log('Smoker turned OFF');
     return;
   }
-  if (!inLocalRange(requestedTemp, MIN_TEMP, MAX_TEMP)) {
-    console.log(`Target ${requestedTemp}°${unit} out of range, ignored`);
+  if (requestedTemp < MIN_TEMP || requestedTemp > MAX_TEMP) {
+    console.log(`Target ${requestedTemp}°C out of range, ignored`);
     return;
   }
 
@@ -204,7 +199,7 @@ function setTargetTemperature(value) {
     state.fullPowerSince = now;
   }
   state.targetTemperature = requestedTemp;
-  console.log(`Set smoker target temperature: ${requestedTemp}°${unit}`);
+  console.log(`Set smoker target temperature: ${requestedTemp}°C`);
 }
 
 // cookTime: whole minutes from now; 0 ends the cook; negative counts as 0
@@ -219,15 +214,15 @@ function setCookTime(value) {
   console.log(`Set cook timer: ${Math.max(0, minutes)} minutes`);
 }
 
-// probeNTarget: MIN_PROBE_TARGET..MAX_PROBE_TARGET in the display unit; 0 clears it
+// probeNTarget (°C): MIN_PROBE_TARGET..MAX_PROBE_TARGET; 0 clears it; anything else is ignored
 function setProbeTarget(probe, value) {
-  const requestedTemp = parseWholeNumber(value);
+  const requestedTemp = parseTemperature(value);
   if (requestedTemp === null) {
     return;
   }
-  if (requestedTemp === 0 || inLocalRange(requestedTemp, MIN_PROBE_TARGET, MAX_PROBE_TARGET)) {
+  if (requestedTemp === 0 || (requestedTemp >= MIN_PROBE_TARGET && requestedTemp <= MAX_PROBE_TARGET)) {
     state.probes[probe].target = requestedTemp;
-    console.log(`Set probe ${probe + 1} target: ${requestedTemp}°${unit}`);
+    console.log(`Set probe ${probe + 1} target: ${requestedTemp}°C`);
   }
 }
 
@@ -313,10 +308,10 @@ function simulate() {
   }
 
   if (state.targetTemperature > 0) {
-    // Cabinet heats one degree per interval, up to the target (and maxCabinetTemp)
+    // Cabinet heats one step per interval, up to the target (and maxCabinetTemp)
     const ceiling = maxCabinetTemp === null ? state.targetTemperature : Math.min(state.targetTemperature, maxCabinetTemp);
     if (state.temperature < ceiling && now >= state.smokerNextIncrementTime) {
-      state.temperature = Math.min(ceiling, state.temperature + 1);
+      state.temperature = Math.min(ceiling, state.temperature + TEMPERATURE_STEP);
     }
 
     // Duty cycle rises with the distance below target; held at the ceiling below
@@ -331,7 +326,7 @@ function simulate() {
         continue;
       }
       if (probe.current < state.temperature && probe.current < probe.target && now >= probe.nextIncrementTime) {
-        probe.current = Math.min(probe.target, state.temperature, probe.current + 1);
+        probe.current = Math.min(probe.target, state.temperature, probe.current + TEMPERATURE_STEP);
         probe.nextIncrementTime = now + (Math.floor(Math.random() * 3) + 3) * 60 * 1000; // 3-5 minutes
       } else if (probe.current > state.temperature) {
         probe.current = state.temperature;
@@ -360,22 +355,26 @@ function localIpAddress() {
   return '127.0.0.1';
 }
 
+// °C rounded to 1 decimal, as the firmware sends it
+function roundTemperature(celsius) {
+  return Math.round(celsius * 10) / 10;
+}
+
 // JSON payload matching the firmware's status_stateJson()
 function buildPayload() {
   const now = Date.now();
   const payload = {
-    smokerTemperature: Math.round(state.temperature),
+    smokerTemperature: roundTemperature(state.temperature),
     smokerTarget: state.targetTemperature,
     cookTimer: state.timerSet ? Math.max(0, Math.round((state.timerDurationMs - (now - state.timerStart)) / 1000)) : 0,
     cookTime: state.cookStarted ? Math.round((now - state.cookStartTime) / 1000) : 0,
     dutyCycle: Math.round(state.dutyCycle * 100) / 100,
-    cannotReachTarget: state.cannotReachTarget,
-    unit
+    cannotReachTarget: state.cannotReachTarget
   };
 
   state.probes.forEach((probe, i) => {
     const probeNum = i + 1;
-    payload[`probe${probeNum}Temperature`] = probe.current === null ? null : Math.round(probe.current);
+    payload[`probe${probeNum}Temperature`] = probe.current === null ? null : roundTemperature(probe.current);
     payload[`probe${probeNum}Target`] = probe.target;
     payload[`probe${probeNum}Alarm`] = probe.alarm;
     payload[`probe${probeNum}Label`] = probe.label;
@@ -407,9 +406,8 @@ console.log('Smoker Simulator Starting...');
 console.log(`Smoker ID: ${smokerId}`);
 console.log(`MQTT Broker: ${mqttBroker}`);
 console.log(`Publish Interval: ${publishInterval}ms`);
-console.log(`Unit: ${unit}`);
 console.log(`Active Probes: ${activeProbes}`);
-console.log(`Max Cabinet Temp: ${maxCabinetTemp === null ? 'none' : `${maxCabinetTemp}°${unit}`}`);
+console.log(`Max Cabinet Temp: ${maxCabinetTemp === null ? 'none' : `${maxCabinetTemp}°C`}`);
 console.log(`Presence Topic: ${presenceTopic}`);
 console.log(`Status Topic: ${statusTopic}`);
 console.log(`Command Topics: ${setTopic}, ${commandTopic} (legacy)`);

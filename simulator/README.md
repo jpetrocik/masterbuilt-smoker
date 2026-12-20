@@ -28,7 +28,6 @@ Edit `config.json`:
   "mqttBroker": "mqtt://localhost:1883",
   "publishInterval": 5000,
   "activeProbes": 4,
-  "unit": "F",
   "maxCabinetTemp": null,
   "cannotReachTargetMinutes": 30
 }
@@ -39,8 +38,7 @@ Edit `config.json`:
 - **publishInterval**: telemetry publish interval in milliseconds
 - **activeProbes**: number of probes (0-4) that are plugged in; probes after these are unplugged and
   report a `null` temperature
-- **unit**: `"F"` (default) or `"C"`, the display unit of every temperature sent and received
-- **maxCabinetTemp**: the hottest the cabinet gets, in the display unit (default `null`, no limit). Set
+- **maxCabinetTemp**: the hottest the cabinet gets, in °C (default `null`, no limit). Set
   it below the target to simulate a smoker that cannot reach its target: the heater then runs at full
   power and `cannotReachTarget` turns true after `cannotReachTargetMinutes`
 - **cannotReachTargetMinutes**: minutes at full power below the target before `cannotReachTarget`
@@ -60,34 +58,34 @@ to the command topics and publishes telemetry every `publishInterval`.
 ## Commands
 
 The key is the last level of `smoker/<smokerId>/set/<key>` (QoS 1), the payload the plain value. The
-rules are the firmware's; a key not in this list is ignored.
+rules are the firmware's; a key not in this list is ignored. Temperatures are °C, with at most 1
+decimal digit (`107`, `107.2`).
 
 | Key | Value | Rules |
 |-----|-------|-------|
-| `targetTemp` | whole integer, display unit | 75-275 °F; `0`, or anything that isn't a whole integer, turns the heat off; out of range is ignored |
+| `targetTemp` | °C, at most 1 decimal | 23.9-135.0; `0`, or anything that isn't such a number, turns the heat off; out of range is ignored |
 | `cookTime` | whole minutes | counts down from now; `0` ends the cook; negative counts as `0` |
-| `probeNTarget` (N = 1-4) | whole integer, display unit | 75-225 °F; `0` clears it |
+| `probeNTarget` (N = 1-4) | °C, at most 1 decimal | 23.9-107.2; `0` clears it; anything else is ignored |
 | `probeNLabel` (N = 1-4) | text | truncated to 12 bytes |
 | `kp`, `ki`, `kd` | decimal, not negative | stored and logged only: the simulation has no PID |
 
-Example: `mosquitto_pub -t smoker/test/set/targetTemp -m 225 -q 1`
+Example: `mosquitto_pub -t smoker/test/set/targetTemp -m 107.2 -q 1`
 
 The legacy topic `smoker/<smokerId>/command` takes `setKey=value`: `setTemp` maps to `targetTemp`, any
-other `setX` to `x` (`setProbe1Target=165` is `probe1Target`).
+other `setX` to `x` (`setProbe1Target=73.9` is `probe1Target`).
 
 ## Telemetry Payload
 
 ```json
 {
-  "smokerTemperature": 224,
-  "smokerTarget": 225,
+  "smokerTemperature": 106.5,
+  "smokerTarget": 107.2,
   "cookTimer": 14400,
   "cookTime": 3600,
   "dutyCycle": 0.55,
   "cannotReachTarget": false,
-  "unit": "F",
-  "probe1Temperature": 145,
-  "probe1Target": 165,
+  "probe1Temperature": 62.5,
+  "probe1Target": 73.9,
   "probe1Alarm": false,
   "probe1Label": "Brisket",
   "probe2Temperature": null,
@@ -100,7 +98,7 @@ other `setX` to `x` (`setProbe1Target=165` is `probe1Target`).
 }
 ```
 
-Probes 3 and 4 follow the same pattern. `cookTimer` is the seconds left on the cook timer (0 when
+Temperatures are °C rounded to 1 decimal. Probes 3 and 4 follow the same pattern. `cookTimer` is the seconds left on the cook timer (0 when
 none is set), `cookTime` the seconds since the cook started. A target of `0` means none is set; a
 probe temperature of `null` means the probe is unplugged.
 
