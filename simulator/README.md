@@ -54,9 +54,10 @@ Edit `config.json`:
   (default), `"software"`, `"crash"`, `"watchdog"`, `"brownout"` or `"other"`
 - **resumeCook**: the cook that was running before the restart (default `null`, none), for example
   `{ "targetTemp": 225, "cookMinutes": 120, "timerMinutes": 240 }` (target in the display unit, minutes
-  already cooked, minutes left on the cook timer; `timerMinutes` 0 or left out: no timer). As the
-  firmware, it is resumed only when `bootReason` is `"software"`, `"crash"` or `"watchdog"`; then the
-  cook runs on from the start, with the cabinet at the target, and `resumed` is `true`
+  already cooked, minutes left on the cook timer; `timerMinutes` 0 or left out: no timer). A
+  `targetTemp` outside 75-275 °F is not resumed. As the firmware, it is resumed only when `bootReason`
+  is `"software"`, `"crash"` or `"watchdog"`; then the cook runs on from the start, with the cabinet at
+  the target (or `maxCabinetTemp`, if lower), and `resumed` is `true`
 - **abortReason**: simulates a safety abort (default `null`, none): `"overTemperature"`,
   `"reference"` (the +3V3 reference failed: the cabinet and probe temperatures turn `null`) or
   `"adc"` (the ADC failed to start: aborted from the start, every temperature `null`, nothing
