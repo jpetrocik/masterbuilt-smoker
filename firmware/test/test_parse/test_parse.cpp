@@ -16,13 +16,16 @@ static void assertTenths(const char *text, long expected)
 
 static void assertNotTenths(const char *text)
 {
-  long tenths = 0;
+  long tenths = 1234;
   TEST_ASSERT_FALSE_MESSAGE(parse_tenths(text, tenths), text);
+  TEST_ASSERT_EQUAL_MESSAGE(1234, tenths, text);
 }
 
 void test_tenths_accepts()
 {
   assertTenths("0", 0);
+  assertTenths("0.0", 0);
+  assertTenths("-0.0", 0);
   assertTenths("107", 1070);
   assertTenths("107.2", 1072);
   assertTenths("+107.2", 1072);
@@ -53,11 +56,15 @@ void test_tenths_huge_number_out_of_range()
   TEST_ASSERT_TRUE(parse_tenths("99999999999999999999", tenths));
   TEST_ASSERT_TRUE(tenths > 0);
   TEST_ASSERT_TRUE(tenths > MAX_TEMP * 10);
+  TEST_ASSERT_TRUE(parse_tenths("-99999999999999999999", tenths));
+  TEST_ASSERT_TRUE(tenths < 0);
+  TEST_ASSERT_TRUE(tenths < MIN_TEMP * 10);
 }
 
 // Every whole °F in the range, sent the way the app sends it (°C rounded to
-// 0.1, one decimal), parsed and shown again the way the LCD shows it
-// (units_toLocalTemperature), comes back unchanged.
+// 0.1, one decimal), parses to a °C inside the firmware's limits and, shown
+// again the way the LCD shows it (units_toLocalTemperature), comes back
+// unchanged.
 static void assertRoundTrip(double minCelsius, double maxCelsius)
 {
   long minFahrenheit = lround(minCelsius * 1.8 + 32);
@@ -68,7 +75,9 @@ static void assertRoundTrip(double minCelsius, double maxCelsius)
     snprintf(text, sizeof(text), "%.1f", round((fahrenheit - 32) / 1.8 * 10) / 10);
     long tenths;
     TEST_ASSERT_TRUE_MESSAGE(parse_tenths(text, tenths), text);
-    TEST_ASSERT_EQUAL_MESSAGE(fahrenheit, lround(tenths / 10.0 * 1.8 + 32), text);
+    double celsius = tenths / 10.0;
+    TEST_ASSERT_TRUE_MESSAGE(celsius >= minCelsius && celsius <= maxCelsius, text);
+    TEST_ASSERT_EQUAL_MESSAGE(fahrenheit, lround(celsius * 1.8 + 32), text);
   }
 }
 
