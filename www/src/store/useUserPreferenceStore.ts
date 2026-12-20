@@ -33,7 +33,12 @@ export const useUserPreferenceStore = create<UserPreferenceState>()(
         ) as Partial<UserPreferenceState>;
         return {
           ...currentState,
-          ...persisted,
+          carouselIndex:
+            typeof persisted.carouselIndex === 'number' ? persisted.carouselIndex : currentState.carouselIndex,
+          selectedSmokerId:
+            typeof persisted.selectedSmokerId === 'string' || persisted.selectedSmokerId === null
+              ? persisted.selectedSmokerId
+              : currentState.selectedSmokerId,
           displayUnit: persisted.displayUnit === 'C' ? 'C' : 'F',
         };
       },
