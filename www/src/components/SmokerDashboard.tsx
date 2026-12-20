@@ -452,7 +452,10 @@ export const SmokerDashboard: React.FC = () => {
               <div className="text-zinc-500 text-lg mt-1">
                 {formatTarget(probe.target, displayUnit)}°
               </div>
-              {prediction && <ProbeEtaLine prediction={prediction} />}
+              {/* Predictions come once a minute: hide them as soon as the live telemetry no longer agrees */}
+              {probe.temperature !== null && isHeatOn && probe.target > 0 && probe.temperature < probe.target && prediction && (
+                <ProbeEtaLine prediction={prediction} />
+              )}
             </button>
           );
         })}

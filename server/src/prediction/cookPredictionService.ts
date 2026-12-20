@@ -42,11 +42,24 @@ const offlineSmokers = new Set<string>();
 
 export function initCookPredictionService(): void {
   telemetryEmitter.on('telemetry', (data: SmokerTelemetryData) => {
+    const previous = latestTelemetryData.get(data.smokerId);
     latestTelemetryData.set(data.smokerId, data);
 
-    // A target of 0 ends the cook: the next cook may warn again
+    // A target of 0 ends the cook: the next cook may warn again. Otherwise each lock follows its
+    // probe's target on every message, so a target changed and set back between checks re-arms it.
     if (data.smokerTarget <= 0) {
       clearCarryoverNotificationLocks(data.smokerId);
+    } else {
+      for (const i of PROBE_INDEXES) {
+        getAndUpdateCarryoverNotificationLock(data.smokerId, i, probeTargetOf(data, i));
+      }
+    }
+
+    // Without waiting for the next check: the first telemetry after a server start, and a cook
+    // that just ended
+    const cookEnded = previous !== undefined && previous.smokerTarget > 0 && data.smokerTarget <= 0;
+    if (previous === undefined || cookEnded) {
+      telemetryEmitter.emit('predictions', data.smokerId, getProbePredictions(data.smokerId));
     }
   });
 
@@ -90,8 +103,7 @@ export function getProbePredictions(smokerId: string): ProbePredictions {
       probeTemp: row[probeKey] as number | null,
       smokerTarget: row.smokerTarget,
     }));
-    const probeTarget = data[`probe${i}Target` as keyof SmokerTelemetryData] as number;
-    predictions[i] = predictProbe(samples, probeTarget, data.smokerTarget, now);
+    predictions[i] = predictProbe(samples, probeTargetOf(data, i), data.smokerTarget, now);
   }
   return predictions;
 }
@@ -101,7 +113,7 @@ function notifyCarryover(data: SmokerTelemetryData, predictions: ProbePrediction
   for (const i of PROBE_INDEXES) {
     if (!predictions[i].carryoverWarning) continue;
 
-    const probeTarget = data[`probe${i}Target` as keyof SmokerTelemetryData] as number;
+    const probeTarget = probeTargetOf(data, i);
     const lock = getAndUpdateCarryoverNotificationLock(data.smokerId, i, probeTarget);
     if (lock.notified) continue;
 
@@ -112,6 +124,11 @@ function notifyCarryover(data: SmokerTelemetryData, predictions: ProbePrediction
   }
 }
 
+// A probe's target in °C, 0 when unset
+function probeTargetOf(data: SmokerTelemetryData, probeIndex: number): number {
+  return data[`probe${probeIndex}Target` as keyof SmokerTelemetryData] as number;
+}
+
 function inactivePredictions(): ProbePredictions {
   return { 1: { ...INACTIVE }, 2: { ...INACTIVE }, 3: { ...INACTIVE }, 4: { ...INACTIVE } };
 }
@@ -120,7 +137,8 @@ function inactivePredictions(): ProbePredictions {
  * Predicts when a probe reaches its target. Pure: no IO.
  *
  * - Uses only the newest contiguous segment of samples: one cut at an unplugged probe, a cook
- *   that is off, or a gap of over a minute between samples.
+ *   that is off, or a gap of over a minute between samples. Inactive when the newest sample is
+ *   over a minute old.
  * - The warming rate is the least-squares slope of 1-minute averages over the last 20 minutes.
  * - Phases, in order: inactive, done, estimating (under 15 minutes of segment), stalled,
  *   cooking (warming over 3 °C/h with an ETA of 24 h or less), otherwise estimating.
@@ -133,6 +151,10 @@ function inactivePredictions(): ProbePredictions {
 export function predictProbe(samples: ProbeSample[], probeTarget: number, smokerTarget: number, now: number): ProbePrediction {
   const segment = newestSegment(samples);
   if (segment.length === 0 || probeTarget <= 0 || smokerTarget <= 0) {
+    return { ...INACTIVE };
+  }
+  // No sample for over a minute: the smoker went silent before its last will arrived
+  if (now - segment[segment.length - 1].timestamp > MAX_SAMPLE_GAP_MS) {
     return { ...INACTIVE };
   }
 
