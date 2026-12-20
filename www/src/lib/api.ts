@@ -15,8 +15,9 @@ export interface TelemetryData {
   cookTimer: number;
   cookTime?: number;
   dutyCycle?: number;
+  // Temperatures are °C (at most 1 decimal).
   // probeNTemperature is null while the probe is unplugged; probeNTarget is 0 when unset.
-  // Labels and cannotReachTarget come only in live status; history rows carry the unit.
+  // Labels and cannotReachTarget come only in live status.
   probe1Temperature?: number | null;
   probe1Target?: number;
   probe1Alarm?: boolean;
@@ -33,7 +34,6 @@ export interface TelemetryData {
   probe4Target?: number;
   probe4Alarm?: boolean;
   probe4Label?: string;
-  unit?: TemperatureUnit;
   cannotReachTarget?: boolean; // heater at >= 99 % duty below target for 30 min; the cook continues
   rssi?: number; // dBm
   ip?: string;
@@ -61,13 +61,13 @@ export async function getSmokers(status: 'online' | 'offline' | 'all' = 'online'
 }
 
 // Register FCM token for a smoker
-export async function registerFcmToken(smokerId: string, fcmToken: string): Promise<void> {
+export async function registerFcmToken(smokerId: string, fcmToken: string, displayUnit: TemperatureUnit): Promise<void> {
   const response = await fetch(`${API_BASE}/api/fcm/register`, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
     },
-    body: JSON.stringify({ smokerId, token: fcmToken }),
+    body: JSON.stringify({ smokerId, token: fcmToken, displayUnit }),
   });
   if (!response.ok) {
     throw new Error(`Failed to register FCM token: ${response.statusText}`);
