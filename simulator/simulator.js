@@ -53,6 +53,8 @@ const MAX_TEMP = 135.0; // 275 F, highest accepted cabinet target
 const MIN_PROBE_TARGET = 23.9; // 75 F
 const MAX_PROBE_TARGET = 107.2; // 225 F
 const CANNOT_REACH_TARGET_DUTY = 0.99;
+const SENSOR_READ_INTERVAL_MS = 500;
+const SENSOR_ERROR_LIMIT = 3; // bad samples in a row before an input is open or failed
 const PROBE_LABEL_LENGTH = 12; // bytes
 
 // Boot reasons and abort reasons the firmware sends (firmware/src/resume.cpp, status.h)
@@ -80,6 +82,8 @@ if (!isNonNegativeNumber(abortAfterSeconds)) {
   abortAfterSeconds = 60;
 }
 const abortAtMs = abortReason === 'adc' ? 0 : abortAfterSeconds * 1000;
+// The cabinet sensor fails (open or shorted) this many seconds after start and stays failed. null: never.
+const cabinetSensorFaultAfterSeconds = config.cabinetSensorFaultAfterSeconds ?? null;
 const startTime = Date.now();
 
 // MQTT Topics
@@ -201,6 +205,7 @@ console.log(`Unit: ${unit}`);
 console.log(`Active Probes: ${activeProbes}`);
 console.log(`Max Cabinet Temp: ${maxCabinetTemp === null ? 'none' : `${maxCabinetTemp}°${unit}`}`);
 console.log(`Abort: ${abortReason === null ? 'none' : abortReason === 'adc' ? 'adc (at start)' : `${abortReason} after ${abortAtMs / 1000} s`}`);
+console.log(`Cabinet Sensor Fault: ${cabinetSensorFaultAfterSeconds === null ? 'none' : `after ${cabinetSensorFaultAfterSeconds} s`}`);
 console.log(`Presence Topic: ${presenceTopic}`);
 console.log(`Status Topic: ${statusTopic}`);
 console.log(`Command Topics: ${setTopic}, ${commandTopic} (legacy)`);
@@ -425,6 +430,18 @@ function simulate() {
 
   if (abortReason !== null && !state.abort.active && now - startTime >= abortAtMs) {
     abort(abortReason);
+  }
+
+  // A failed cabinet sensor: the last reading holds until SENSOR_ERROR_LIMIT bad
+  // samples in a row, then the cabinet has no reading and, unless already aborted,
+  // the smoker aborts
+  if (cabinetSensorFaultAfterSeconds !== null && state.temperature !== null &&
+      now - startTime >= cabinetSensorFaultAfterSeconds * 1000 + SENSOR_ERROR_LIMIT * SENSOR_READ_INTERVAL_MS) {
+    state.temperature = null;
+    console.log('Cabinet sensor fault');
+    if (!state.abort.active) {
+      abort('cabinetSensor');
+    }
   }
 
   if (state.timerSet && now - state.timerStart >= state.timerDurationMs) {
