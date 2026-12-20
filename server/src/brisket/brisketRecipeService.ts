@@ -5,13 +5,14 @@ import { SmokerTelemetryData } from '../types';
 
 const SAMPLE_INTERVAL_MS = 15 * 60 * 1000; // 15 minutes
 const COLLAGEN_RESTING_THRESHOLD = 85; // percent - threshold to transition to resting phase
-const RESTING_TRANSITION_PROBE_TEMP_F = 195; // probe temp to trigger resting phase (whichever comes first: 85% OR 195°F)
-const BRISKET_START_COOK_TEMP_F = 250; // pit temp to start cooking
-const BRISKET_WRAP_COOK_TEMP_F = 250; // pit temp to accelerate heating after stall/wrap
-const BRISKET_RESTING_COOK_TEMP_F = 150; // pit temp during resting phase
+const RESTING_TRANSITION_PROBE_TEMP_C = 90.6; // 195 °F, probe temp to trigger resting phase (whichever comes first: 85% OR this)
+const BRISKET_START_COOK_TEMP_C = 121.1; // 250 °F, pit temp to start cooking
+const BRISKET_WRAP_COOK_TEMP_C = 121.1; // 250 °F, pit temp to accelerate heating after stall/wrap
+const BRISKET_RESTING_COOK_TEMP_C = 65.6; // 150 °F, pit temp during resting phase
 
 // Collagen rendering rates from https://smoketrailsbbq.com/brisket-holding-masterclass-and-tenderness-model/
-const RATE_TABLE_F: { tempF: number; ratePerHour: number }[] = [
+// The source gives 140–210 °F; each is converted exactly to °C
+const RATE_TABLE_C: { tempC: number; ratePerHour: number }[] = [
   { tempF: 140, ratePerHour: 1 },
   { tempF: 150, ratePerHour: 2 },
   { tempF: 160, ratePerHour: 3 },
@@ -22,7 +23,8 @@ const RATE_TABLE_F: { tempF: number; ratePerHour: number }[] = [
   { tempF: 200, ratePerHour: 35 },
   { tempF: 205, ratePerHour: 55 },
   { tempF: 210, ratePerHour: 75 },
-];
+].map(({ tempF, ratePerHour }) => ({ tempC: (tempF - 32) * 5 / 9, ratePerHour }));
+const RATE_TABLE_MIN_TEMP_C = 60.0; // 140 °F, no rendering below
 
 export interface BrisketRecipeState {
   active: boolean;
@@ -39,19 +41,19 @@ interface FitResult {
   b: number;
 }
 
-function fitExponentialCurve(table: { tempF: number; ratePerHour: number }[]): FitResult {
+function fitExponentialCurve(table: { tempC: number; ratePerHour: number }[]): FitResult {
   const n = table.length;
   let sumT = 0;
   let sumLnRate = 0;
   let sumTLnRate = 0;
   let sumT2 = 0;
 
-  for (const { tempF, ratePerHour } of table) {
+  for (const { tempC, ratePerHour } of table) {
     const lnRate = Math.log(ratePerHour);
-    sumT += tempF;
+    sumT += tempC;
     sumLnRate += lnRate;
-    sumTLnRate += tempF * lnRate;
-    sumT2 += tempF * tempF;
+    sumTLnRate += tempC * lnRate;
+    sumT2 += tempC * tempC;
   }
 
   const b = (n * sumTLnRate - sumT * sumLnRate) / (n * sumT2 - sumT * sumT);
@@ -61,12 +63,12 @@ function fitExponentialCurve(table: { tempF: number; ratePerHour: number }[]): F
 }
 
 const recipeStates = new Map<string, BrisketRecipeState>();
-const { lnA, b } = fitExponentialCurve(RATE_TABLE_F);
+const { lnA, b } = fitExponentialCurve(RATE_TABLE_C);
 const a = Math.exp(lnA);
 
-function renderRatePerHour(tempF: number): number {
-  if (tempF < 140) return 0;
-  return a * Math.exp(b * tempF);
+function renderRatePerHour(tempC: number): number {
+  if (tempC < RATE_TABLE_MIN_TEMP_C) return 0;
+  return a * Math.exp(b * tempC);
 }
 
 export function startBrisketRecipe(smokerId: string): void {
@@ -85,10 +87,10 @@ export function startBrisketRecipe(smokerId: string): void {
   recipeStates.set(smokerId, state);
 
   // Publish initial commands
-  publishSetting(smokerId, 'targetTemp', BRISKET_START_COOK_TEMP_F);
-  publishSetting(smokerId, 'probe1Target', RESTING_TRANSITION_PROBE_TEMP_F);
+  publishSetting(smokerId, 'targetTemp', BRISKET_START_COOK_TEMP_C);
+  publishSetting(smokerId, 'probe1Target', RESTING_TRANSITION_PROBE_TEMP_C);
 
-  console.log(`[BrisketRecipe] smokerId=${smokerId} initialized to ${BRISKET_START_COOK_TEMP_F}°F pit, ${RESTING_TRANSITION_PROBE_TEMP_F}°F probe target`);
+  console.log(`[BrisketRecipe] smokerId=${smokerId} initialized to ${BRISKET_START_COOK_TEMP_C}°C pit, ${RESTING_TRANSITION_PROBE_TEMP_C}°C probe target`);
 }
 
 export function stopBrisketRecipe(smokerId: string): void {
@@ -126,14 +128,14 @@ export function initBrisketRecipeService(): void {
       state.cumulativeCollagenPercent += percentageGained;
       state.lastSampleTimestamp = data.timestamp;
 
-      console.log(`[BrisketRecipe] smokerId=${data.smokerId} phase=${state.phase} temp=${data.probe1Temperature}°F rate=${rate.toFixed(2)}%/hr collagen=${state.cumulativeCollagenPercent.toFixed(2)}%`);
+      console.log(`[BrisketRecipe] smokerId=${data.smokerId} phase=${state.phase} temp=${data.probe1Temperature}°C rate=${rate.toFixed(2)}%/hr collagen=${state.cumulativeCollagenPercent.toFixed(2)}%`);
 
-      // Check if resting should start: collagen >= 85% OR probe reached 195°F (whichever comes first)
-      if (!state.restingNotified && (state.cumulativeCollagenPercent >= COLLAGEN_RESTING_THRESHOLD || data.probe1Temperature >= RESTING_TRANSITION_PROBE_TEMP_F)) {
+      // Check if resting should start: collagen >= 85% OR probe reached 90.6°C (whichever comes first)
+      if (!state.restingNotified && (state.cumulativeCollagenPercent >= COLLAGEN_RESTING_THRESHOLD || data.probe1Temperature >= RESTING_TRANSITION_PROBE_TEMP_C)) {
         state.restingNotified = true;
         state.phase = 'resting';
-        publishSetting(data.smokerId, 'targetTemp', BRISKET_RESTING_COOK_TEMP_F);
-        console.log(`[BrisketRecipe] smokerId=${data.smokerId} resting phase started (collagen=${state.cumulativeCollagenPercent.toFixed(2)}%, temp=${data.probe1Temperature}°F) — lowering temp to ${BRISKET_RESTING_COOK_TEMP_F}°F`);
+        publishSetting(data.smokerId, 'targetTemp', BRISKET_RESTING_COOK_TEMP_C);
+        console.log(`[BrisketRecipe] smokerId=${data.smokerId} resting phase started (collagen=${state.cumulativeCollagenPercent.toFixed(2)}%, temp=${data.probe1Temperature}°C) — lowering temp to ${BRISKET_RESTING_COOK_TEMP_C}°C`);
         telemetryEmitter.emit('sendNotification', data.smokerId, 'Brisket Resting', 'Collagen rendering is complete — your brisket is resting.');
       }
 
@@ -141,7 +143,7 @@ export function initBrisketRecipeService(): void {
       if (!state.finishedNotified && state.cumulativeCollagenPercent >= 100) {
         state.finishedNotified = true;
         state.phase = 'finished';
-        console.log(`[BrisketRecipe] smokerId=${data.smokerId} brisket finished (collagen=${state.cumulativeCollagenPercent.toFixed(2)}%, temp=${data.probe1Temperature}°F) — cook complete`);
+        console.log(`[BrisketRecipe] smokerId=${data.smokerId} brisket finished (collagen=${state.cumulativeCollagenPercent.toFixed(2)}%, temp=${data.probe1Temperature}°C) — cook complete`);
         telemetryEmitter.emit('sendNotification', data.smokerId, 'Brisket Finished', 'Your brisket has finished cooking and is ready to serve.');
       }
     }
@@ -158,8 +160,8 @@ export function initBrisketRecipeService(): void {
     // Transition to wrapped phase
     state.wrappedNotified = true;
     state.phase = 'wrapped';
-    publishSetting(smokerId, 'targetTemp', BRISKET_WRAP_COOK_TEMP_F);
-    console.log(`[BrisketRecipe] smokerId=${smokerId} stall detected at ${probeTemp}°F — transitioning to wrapped phase, raising temp to ${BRISKET_WRAP_COOK_TEMP_F}°F`);
-    telemetryEmitter.emit('sendNotification', smokerId, 'Wrap Your Brisket!', `Stall detected at ${probeTemp}°F — time to wrap.`);
+    publishSetting(smokerId, 'targetTemp', BRISKET_WRAP_COOK_TEMP_C);
+    console.log(`[BrisketRecipe] smokerId=${smokerId} stall detected at ${probeTemp}°C — transitioning to wrapped phase, raising temp to ${BRISKET_WRAP_COOK_TEMP_C}°C`);
+    telemetryEmitter.emit('sendNotification', smokerId, 'Wrap Your Brisket!', 'Stall detected — time to wrap.');
   });
 }
