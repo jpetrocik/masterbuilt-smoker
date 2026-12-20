@@ -3,6 +3,7 @@
 
 #include <Arduino.h>
 #include "config.h"
+#include "hold.h"
 
 // An abort and why. Reasons: "overTemperature", "cabinetSensor", "reference", "adc".
 struct AbortState
@@ -34,6 +35,8 @@ struct status_state
 
   double dutyCycle = 0;
   bool cannotReachTarget = false; // full power below the target for CANNOT_REACH_TARGET_MS; a warning
+
+  HoldState hold; // Auto-Hold (hold.h)
 
   AbortState abort;
   const char *bootReason = "";

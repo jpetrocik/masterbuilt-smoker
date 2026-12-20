@@ -79,6 +79,11 @@ char *status_stateJson(status_state *state)
     status_statusJson[key] = (const char *)settings_get().probeLabel[i];
   }
 
+  // Auto-Hold: 0 when off
+  status_statusJson["holdProbe"] = state->hold.probe;
+  status_statusJson["holdTemp"] = state->hold.temp > 0 ? status_roundToTenth(state->hold.temp) : 0;
+  status_statusJson["holdActive"] = state->hold.active;
+
   // Review S1, S4 and S2a: abortReason only while aborted
   status_statusJson["abort"] = state->abort.active;
   if (state->abort.active)

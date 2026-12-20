@@ -92,6 +92,8 @@ decimal digit (`107`, `107.2`).
 | `cookTime` | whole minutes | counts down from now; `0` ends the cook; negative counts as `0` |
 | `probeNTarget` (N = 1-4) | °C, at most 1 decimal | 23.9-107.2; `0` clears it; anything else is ignored |
 | `probeNLabel` (N = 1-4) | text | truncated to 12 bytes |
+| `holdProbe` | whole number | Auto-Hold probe 1-4; `0` turns Auto-Hold off; anything else is ignored; never starts a cook |
+| `holdTemp` | °C, at most 1 decimal | Auto-Hold temperature 60.0-135.0; `0` turns Auto-Hold off; anything else is ignored; while holding it also moves `targetTemp` |
 | `kp`, `ki`, `kd` | decimal, not negative | stored and logged only: the simulation has no PID |
 
 Example: `mosquitto_pub -t smoker/test/set/targetTemp -m 107.2 -q 1`
@@ -117,6 +119,9 @@ other `setX` to `x` (`setProbe1Target=73.9` is `probe1Target`).
   "probe2Target": 0,
   "probe2Alarm": false,
   "probe2Label": "Probe 2",
+  "holdProbe": 1,
+  "holdTemp": 65.6,
+  "holdActive": false,
   "abort": false,
   "bootReason": "powerOn",
   "resumed": false,
@@ -131,6 +136,11 @@ none is set), `cookTime` the seconds since the cook started. A target of `0` mea
 probe temperature of `null` means the probe is unplugged; a `smokerTemperature` of `null`, that the
 cabinet has no reading. `abort` is `true` after a safety abort,
 and `abortReason` (sent only then) says why; `resumed` is `true` when this boot resumed a cook.
+
+Auto-Hold: with `holdProbe` and `holdTemp` set, when that probe's alarm trips (above its target) the
+smoker target drops to `holdTemp` and `holdActive` turns `true`. A `targetTemp` sent while holding
+turns Auto-Hold off; one sent while only armed keeps it. The end of the cook turns it off. Probes rise
+to one step (0.5 °C) past their target, so the alarm, and Auto-Hold, can trip.
 
 ## MQTT Topics
 

@@ -21,6 +21,8 @@ const SETTING_KEY_BY_COMMAND_KEY = new Map<string, SmokerSettingKey>([
   ['setProbe2Label', 'probe2Label'],
   ['setProbe3Label', 'probe3Label'],
   ['setProbe4Label', 'probe4Label'],
+  ['setHoldProbe', 'holdProbe'],
+  ['setHoldTemp', 'holdTemp'],
 ]);
 
 export function createWebSocketServer(server: http.Server): void {

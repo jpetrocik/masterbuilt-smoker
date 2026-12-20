@@ -13,6 +13,7 @@
 #include "resume.h"
 #include "settings.h"
 #include "parse.h"
+#include "hold.h"
 
 #ifdef MQTT_ENABLED
 #include "mqtt.h"
@@ -81,6 +82,7 @@ void endCook()
   stopHeating();
   currentSmokerState.cookStarted = false;
   currentSmokerState.timerSet = false;
+  hold_clear(currentSmokerState.hold);
   resume_clear();
 }
 
@@ -209,6 +211,36 @@ void updateStatusLed()
   digitalWrite(LED_PIN, on ? HIGH : LOW);
 }
 
+// Sets the cabinet target of a running or starting cook. A new target restarts
+// the can't-reach-target wait.
+void changeTargetTemperature(double newTargetTemp)
+{
+  if (newTargetTemp != currentSmokerState.targetTemperature)
+  {
+    currentSmokerState.cannotReachTarget = false;
+    fullPowerSince = now; // commands and the hold trigger run in loop(), after now is set
+  }
+  currentSmokerState.targetTemperature = newTargetTemp;
+}
+
+// Auto-Hold trigger: the hold probe at its target (its probe alarm, so the hold
+// and the alarm agree) drops the cabinet target to the hold temperature. The
+// cook time and the cook timer keep running.
+void checkHold()
+{
+  HoldState &hold = currentSmokerState.hold;
+  if (currentSmokerState.abort.active || currentSmokerState.targetTemperature <= 0 || !hold_isArmed(hold))
+  {
+    return;
+  }
+  if (hold_shouldTrigger(hold, currentSmokerState.alarmProbe[hold.probe - 1]))
+  {
+    hold.active = true;
+    changeTargetTemperature(hold.temp);
+    Serial.printf("Auto-Hold: probe %d at target, holding at %.1f\n", hold.probe, hold.temp);
+  }
+}
+
 // targetTemp: the cabinet target in °C, at most one decimal; 0 ends the cook,
 // and so does anything that doesn't parse, to fail safe; out of range is ignored.
 void setTargetTemperature(const char *value)
@@ -245,13 +277,27 @@ void setTargetTemperature(const char *value)
     currentSmokerState.cookStarted = true;
     currentSmokerState.cookStartTime = millis();
   }
-  // A new target restarts the can't-reach-target wait
-  if (newTargetTemp != currentSmokerState.targetTemperature)
+  // A target set by hand takes back control from an active hold
+  hold_clearIfActive(currentSmokerState.hold);
+  changeTargetTemperature(newTargetTemp);
+}
+
+// holdProbe: see hold_setProbe(). Never starts a cook; a new probe while the
+// hold is active is stored and doesn't trigger again.
+void setHoldProbe(const char *value)
+{
+  hold_setProbe(currentSmokerState.hold, value);
+}
+
+// holdTemp: see hold_setTemp(). Never starts a cook; while the hold is active a
+// new temperature also moves the cabinet target to it.
+void setHoldTemp(const char *value)
+{
+  HoldState &hold = currentSmokerState.hold;
+  if (hold_setTemp(hold, value) && hold.active)
   {
-    currentSmokerState.cannotReachTarget = false;
-    fullPowerSince = now; // commands run in loop(), after now is set
+    changeTargetTemperature(hold.temp);
   }
-  currentSmokerState.targetTemperature = newTargetTemp;
 }
 
 // cookTime: whole minutes from now; 0 ends the cook at once (unchanged
@@ -366,6 +412,14 @@ void handleCommand(const Command &command)
   {
     setProbeLabel(probe, value);
   }
+  else if (strcmp(key, "holdProbe") == 0)
+  {
+    setHoldProbe(value);
+  }
+  else if (strcmp(key, "holdTemp") == 0)
+  {
+    setHoldTemp(value);
+  }
   else if (strcmp(key, "kp") == 0)
   {
     setTuning(Kp, value);
@@ -464,6 +518,7 @@ void loop(void)
   {
     readSensors();
     checkCannotReachTarget();
+    checkHold();
     lastSensorRead = now;
 
     // Save the cook to RTC memory each read (500 ms) so a watchdog, crash or OTA

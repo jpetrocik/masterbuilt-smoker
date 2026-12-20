@@ -1,7 +1,7 @@
-import { useState, useRef } from 'react';
-import { useLongPress } from '../lib/useLongPress';
+import { useState } from 'react';
 import type { TemperatureUnit } from '../lib/api';
 import type { TargetRange } from '../lib/temperature';
+import { TemperatureStepper } from './TemperatureStepper';
 
 interface TargetTemperatureModalProps {
   isOpen: boolean;
@@ -23,8 +23,6 @@ export const TargetTemperatureModal = ({
   targetRange
 }: TargetTemperatureModalProps) => {
   const [tempVal, setTempState] = useState(currentTarget);
-  const decreaseRef = useRef<HTMLButtonElement>(null);
-  const increaseRef = useRef<HTMLButtonElement>(null);
 
   // Valid targets are 0 (off / no target) or targetRange.min..max. Stepping
   // below the minimum goes to 0, and stepping up from 0 goes to the minimum.
@@ -47,16 +45,6 @@ export const TargetTemperatureModal = ({
   const savedTarget = (target: number): number =>
     target === 0 ? 0 : Math.max(targetRange.min, target);
 
-  const decreaseHandlers = useLongPress(decreaseRef, {
-    onClick: () => setTempState(prev => stepTarget(prev, -1)),
-    onLongPress: () => setTempState(prev => stepTarget(prev, -5)),
-  });
-
-  const increaseHandlers = useLongPress(increaseRef, {
-    onClick: () => setTempState(prev => stepTarget(prev, 1)),
-    onLongPress: () => setTempState(prev => stepTarget(prev, 5)),
-  });
-
   if (!isOpen) return null;
 
 
@@ -68,39 +56,13 @@ export const TargetTemperatureModal = ({
           {title}
         </h3>
 
-        <div className="flex items-center justify-center gap-4 mb-8">
-          {/* Quick Decrease */}
-          <button 
-            ref={decreaseRef}
-            {...decreaseHandlers}
-            className="h-16 w-16 rounded-full bg-gray-700 text-2xl font-bold text-white active:bg-gray-600 transition-colors select-none"
-          >
-            -
-          </button>
-
-          {/* MAIN INPUT */}
-          <div className="flex w-40 items-center rounded-xl border-2 border-gray-700 bg-gray-900 pr-4 focus-within:border-orange-500">
-            <input 
-              type="number" 
-              inputMode="numeric"
-              value={tempVal}
-              onChange={(e) => setTempState(typedTarget(Number(e.target.value)))}
-              // The crazy bracket classes at the end hide the default browser spinner arrows
-              className="w-full bg-transparent py-4 text-right text-5xl font-black text-orange-500 focus:outline-none [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
-            />
-            <span className="ml-2 text-2xl font-bold text-gray-400">
-              °{unit}
-            </span>
-          </div>
-
-          {/* Quick Increase */}
-          <button 
-            ref={increaseRef}
-            {...increaseHandlers}
-            className="h-16 w-16 rounded-full bg-gray-700 text-2xl font-bold text-white active:bg-gray-600 transition-colors select-none"
-          >
-            +
-          </button>
+        <div className="mb-8">
+          <TemperatureStepper
+            temperature={tempVal}
+            unit={unit}
+            onStep={step => setTempState(prev => stepTarget(prev, step))}
+            onType={typedValue => setTempState(typedTarget(typedValue))}
+          />
         </div>
 
         <div className="flex gap-3">

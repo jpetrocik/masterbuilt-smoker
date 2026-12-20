@@ -15,6 +15,7 @@ interface SmokerNotificationState {
   stall: { [key: number]: NotificationLock };
   status: DelayNotificationLock;
   cannotReachTarget: NotificationLock;
+  holdActive: NotificationLock;
 }
 
 // In-memory state store
@@ -36,6 +37,7 @@ function getSmokerState(smokerId: string): SmokerNotificationState {
       stall: {},
       status: getDefaultLock(),
       cannotReachTarget: getDefaultLock(),
+      holdActive: getDefaultLock(),
     });
   }
   return smokerStates.get(smokerId)!;
@@ -142,19 +144,31 @@ export function clearStallNotificationLocks(smokerId: string): void {
 }
 
 /**
- * Manages the notification lock for the smoker's cannot-reach-target warning.
- * The lock resets when the warning goes from not seen or false to true, once per occurrence.
- * @returns The notification lock for the cannot-reach-target warning.
+ * Records the current value of a boolean and resets the lock when it goes from
+ * not seen or false to true, so it notifies once per occurrence.
  */
-export function getAndUpdateCannotReachTargetNotificationLock(smokerId: string, cannotReachTarget: boolean): NotificationLock {
-  const state = getSmokerState(smokerId);
-  const notificationLock = state.cannotReachTarget;
-
-  const currentValue = cannotReachTarget ? 1 : 0;
+function updateRisingEdgeLock(notificationLock: NotificationLock, isOn: boolean): NotificationLock {
+  const currentValue = isOn ? 1 : 0;
   if (notificationLock.lastSeenValue !== 1 && currentValue === 1) {
     notificationLock.notified = false;
   }
 
   notificationLock.lastSeenValue = currentValue;
   return notificationLock;
+}
+
+/**
+ * Manages the notification lock for the smoker's cannot-reach-target warning.
+ * @returns The notification lock for the cannot-reach-target warning.
+ */
+export function getAndUpdateCannotReachTargetNotificationLock(smokerId: string, cannotReachTarget: boolean): NotificationLock {
+  return updateRisingEdgeLock(getSmokerState(smokerId).cannotReachTarget, cannotReachTarget);
+}
+
+/**
+ * Manages the notification lock for Auto-Hold triggering (holdActive).
+ * @returns The notification lock for Auto-Hold.
+ */
+export function getAndUpdateHoldActiveNotificationLock(smokerId: string, holdActive: boolean): NotificationLock {
+  return updateRisingEdgeLock(getSmokerState(smokerId).holdActive, holdActive);
 }

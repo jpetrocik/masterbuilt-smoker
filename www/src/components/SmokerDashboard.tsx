@@ -8,7 +8,7 @@ import {
   Tooltip,
   ResponsiveContainer,
 } from 'recharts';
-import { Wifi, WifiOff, Flame, TriangleAlert } from 'lucide-react';
+import { Wifi, WifiOff, Flame, TriangleAlert, Timer } from 'lucide-react';
 import { cn } from '../lib/utils';
 import { useSmokerStore, type ProbeNumber } from '../store/useSmokerStore';
 import { useUserPreferenceStore } from '../store/useUserPreferenceStore';
@@ -18,6 +18,7 @@ import { getSmokers } from '../lib/api';
 import { TargetTemperatureModal } from './TargetTemperatureModal';
 import { SmokerPickerModal } from './SmokerPickerModal';
 import { TimerSetModal } from './TimerSetModal';
+import { AutoHoldModal } from './AutoHoldModal';
 import { LostConnectionModal } from './LostConnectionModal';
 import {
   toDisplayTemp,
@@ -26,8 +27,10 @@ import {
   formatTarget,
   DEFAULT_SMOKER_TARGET,
   DEFAULT_PROBE_TARGET,
+  DEFAULT_HOLD_TEMP,
   SMOKER_TARGET_RANGE,
   PROBE_TARGET_RANGE,
+  HOLD_TEMP_RANGE,
 } from '../lib/temperature';
 
 export const SmokerDashboard: React.FC = () => {
@@ -43,6 +46,9 @@ export const SmokerDashboard: React.FC = () => {
     probe3,
     probe4,
     cannotReachTarget,
+    holdProbe,
+    holdTemp,
+    holdActive,
     historicalData,
     isConnecting,
   } = useSmokerStore();
@@ -64,6 +70,7 @@ export const SmokerDashboard: React.FC = () => {
     currentTarget: 0,
   });
   const [isTimerModalOpen, setIsTimerModalOpen] = useState(false);
+  const [isAutoHoldModalOpen, setIsAutoHoldModalOpen] = useState(false);
 
   // --- Modal Handlers ---
   // The modal edits whole display degrees; an unset target (0) opens at the default.
@@ -124,6 +131,19 @@ export const SmokerDashboard: React.FC = () => {
       commandKey: 'setCookTime',
       commandValue: totalMinutes.toString(),
     });
+  };
+
+  // The firmware wants holdTemp before holdProbe arms the hold with both set
+  const handleSetHold = (newHoldProbe: number, displayHoldTemp: number) => {
+    const newHoldTemp = fromDisplayTemp(displayHoldTemp, displayUnit);
+    useSmokerStore.getState().setHold(newHoldProbe, newHoldTemp);
+    sendCommand({ action: 'command', commandKey: 'setHoldTemp', commandValue: newHoldTemp.toString() });
+    sendCommand({ action: 'command', commandKey: 'setHoldProbe', commandValue: newHoldProbe.toString() });
+  };
+
+  const handleTurnOffHold = () => {
+    useSmokerStore.getState().setHold(0, 0);
+    sendCommand({ action: 'command', commandKey: 'setHoldProbe', commandValue: '0' });
   };
 
   const reloadSmokers = async () => {
@@ -221,6 +241,15 @@ export const SmokerDashboard: React.FC = () => {
     { probeNumber: 4, probe: probe4 },
   ] as const;
 
+  // On: armed (waiting for the probe) or active (holding)
+  const isHoldOn = holdProbe > 0 && holdTemp > 0;
+  const holdProbeLabel = probes.find(({ probeNumber }) => probeNumber === holdProbe)?.probe.label ?? '';
+  const holdBadge = holdActive
+    ? `Holding at ${formatTarget(holdTemp, displayUnit)}°`
+    : isHoldOn
+      ? `Auto-Hold: ${formatTarget(holdTemp, displayUnit)}° on ${holdProbeLabel}`
+      : 'Auto-Hold';
+
   // Prepare chart data from historical and live data
   const chartData = React.useMemo(() => {
     const chartTemp = (celsius: number | null | undefined): number | null =>
@@ -305,6 +334,19 @@ export const SmokerDashboard: React.FC = () => {
         title="Set Cook Timer"
         currentValueInSeconds={cookTimer}
       />
+      <AutoHoldModal
+        key={isAutoHoldModalOpen ? 'open' : 'closed'}
+        isOpen={isAutoHoldModalOpen}
+        onClose={() => setIsAutoHoldModalOpen(false)}
+        onSave={handleSetHold}
+        onTurnOff={handleTurnOffHold}
+        probes={probes.map(({ probeNumber, probe }) => ({ probeNumber, label: probe.label, hasTarget: probe.target > 0 }))}
+        currentProbe={holdProbe}
+        currentTemp={modalTarget(holdTemp, DEFAULT_HOLD_TEMP)}
+        isOn={isHoldOn}
+        unit={displayUnit}
+        tempRange={HOLD_TEMP_RANGE[displayUnit]}
+      />
       <SmokerPickerModal
         isOpen={showPicker}
         onClose={() => setShowPicker(false)}
@@ -347,6 +389,22 @@ export const SmokerDashboard: React.FC = () => {
           <div className="absolute top-4 left-4 text-zinc-300 text-sm font-semibold z-10">
             {carouselIndex === 0 ? "Smoker Temp" : carouselIndex === 1 ? "Cook Timer" : "Elapsed Time"}
           </div>
+
+          {/* Auto-Hold badge: opens the Auto-Hold modal */}
+          <button
+            onClick={() => setIsAutoHoldModalOpen(true)}
+            className={cn(
+              "absolute top-3 right-4 z-10 flex items-center gap-1 rounded-full border px-3 py-1 text-xs font-semibold max-w-[60%] truncate",
+              holdActive
+                ? "border-orange-500 bg-orange-600 text-white"
+                : isHoldOn
+                  ? "border-orange-500 text-orange-400"
+                  : "border-zinc-700 text-zinc-400"
+            )}
+          >
+            <Timer size={14} className="shrink-0" />
+            <span className="truncate">{holdBadge}</span>
+          </button>
 
            {/* Swipeable Container */}
            <div 

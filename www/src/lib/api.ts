@@ -17,7 +17,7 @@ export interface TelemetryData {
   dutyCycle?: number;
   // Temperatures are °C (at most 1 decimal).
   // probeNTemperature is null while the probe is unplugged; probeNTarget is 0 when unset.
-  // Labels and cannotReachTarget come only in live status.
+  // Labels, cannotReachTarget and the Auto-Hold fields come only in live status.
   probe1Temperature?: number | null;
   probe1Target?: number;
   probe1Alarm?: boolean;
@@ -35,6 +35,9 @@ export interface TelemetryData {
   probe4Alarm?: boolean;
   probe4Label?: string;
   cannotReachTarget?: boolean; // heater at >= 99 % duty below target for 30 min; the cook continues
+  holdProbe?: number; // Auto-Hold probe, 0 off, 1..4
+  holdTemp?: number; // Auto-Hold temperature, 0 off
+  holdActive?: boolean; // triggered: smokerTarget is holdTemp
   rssi?: number; // dBm
   ip?: string;
   uptime?: number; // seconds

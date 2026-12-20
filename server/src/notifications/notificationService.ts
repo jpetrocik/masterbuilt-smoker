@@ -3,7 +3,7 @@ import { telemetryEmitter } from '../utils/eventEmitter';
 import { FcmToken, SmokerTelemetryData, TemperatureUnit } from '../types';
 import { getTokensForSmoker } from '../database/database';
 import { messaging } from '../firebase/firebaseAdmin';
-import { getAndUpdateCookTimerNotificationLock, getAndUpdateSmokerTemperatureNotificationLock, getAndUpdateProbeTemperatureNotificationLock, getAndUpdatePresenceLock, getAndUpdateCannotReachTargetNotificationLock } from '../state/smokerState';
+import { getAndUpdateCookTimerNotificationLock, getAndUpdateSmokerTemperatureNotificationLock, getAndUpdateProbeTemperatureNotificationLock, getAndUpdatePresenceLock, getAndUpdateCannotReachTargetNotificationLock, getAndUpdateHoldActiveNotificationLock } from '../state/smokerState';
 
 export function initNotificationService(): void {
   telemetryEmitter.on('telemetry', (smokerTelemetryData: SmokerTelemetryData) => {
@@ -54,7 +54,7 @@ function sendTemperatureNotification(tokens: FcmToken[], title: string, bodyInUn
 }
 
 function evaluateAndSend(smokerTelemetryData: SmokerTelemetryData): void {
-  const { smokerId, smokerTemperature, smokerTarget, cookTimer, cannotReachTarget } = smokerTelemetryData;
+  const { smokerId, smokerTemperature, smokerTarget, cookTimer, cannotReachTarget, holdProbe, holdTemp, holdActive } = smokerTelemetryData;
 
   // --- Check Smoker Temperature ---
   if (smokerTarget > 0) {
@@ -94,6 +94,18 @@ function evaluateAndSend(smokerTelemetryData: SmokerTelemetryData): void {
     if (tokens.length > 0) {
       sendTemperatureNotification(tokens, 'Smoker Cannot Reach Target', unit => `The heater cannot get the smoker to ${formatTemperature(smokerTarget, unit)}. The cook continues.`);
       cannotReachTargetLock.notified = true; // Mark as notified until the warning clears and returns
+    }
+  }
+
+  // --- Check Auto-Hold ---
+  const holdActiveLock = getAndUpdateHoldActiveNotificationLock(smokerId, holdActive === true);
+  if (!holdActiveLock.notified && holdActive === true && holdProbe !== undefined && holdProbe >= 1 && holdProbe <= 4 && holdTemp !== undefined) {
+    const tokens = getTokensForSmoker(smokerId);
+    if (tokens.length > 0) {
+      const probeTarget = smokerTelemetryData[`probe${holdProbe}Target` as keyof SmokerTelemetryData] as number;
+      const probeLabel = smokerTelemetryData[`probe${holdProbe}Label` as keyof SmokerTelemetryData] as string;
+      sendTemperatureNotification(tokens, 'Auto-Hold Active', unit => `${probeName(holdProbe, probeLabel)} reached ${formatTemperature(probeTarget, unit)}. Holding smoker at ${formatTemperature(holdTemp, unit)}.`);
+      holdActiveLock.notified = true; // Mark as notified until the hold ends and triggers again
     }
   }
 

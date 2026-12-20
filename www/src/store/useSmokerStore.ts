@@ -45,6 +45,9 @@ interface SmokerState {
   probe3: ProbeState;
   probe4: ProbeState;
   cannotReachTarget: boolean;
+  holdProbe: number; // 0 off, 1..4
+  holdTemp: number; // 0 off
+  holdActive: boolean;
   historicalData: TelemetryData[];
   nextThreshold: number; // Timestamp for the next 1-minute threshold during downsampling
   isConnecting: boolean;
@@ -53,6 +56,7 @@ interface SmokerState {
   setSmokerTarget: (target: number) => void;
   setProbeTarget: (probeNumber: ProbeNumber, target: number) => void;
   setCookTimer: (totalSeconds: number) => void;
+  setHold: (holdProbe: number, holdTemp: number) => void;
   setIsOnline: (status: boolean) => void;
   setIsConnecting: (status: boolean) => void;
   _updateSmokerStateWithTelemetry: (data: TelemetryData) => void;
@@ -71,6 +75,9 @@ export const useSmokerStore = create<SmokerState>((set, get) => ({
   probe3: initialProbe(3),
   probe4: initialProbe(4),
   cannotReachTarget: false,
+  holdProbe: 0,
+  holdTemp: 0,
+  holdActive: false,
   historicalData: [],
   nextThreshold: 0,
   isConnecting: true,
@@ -92,6 +99,10 @@ export const useSmokerStore = create<SmokerState>((set, get) => ({
       probe3: probeFromTelemetry(data, 3, state.probe3),
       probe4: probeFromTelemetry(data, 4, state.probe4),
       cannotReachTarget: data.cannotReachTarget || false,
+      // History rows carry no hold fields, so an absent field keeps the previous value
+      holdProbe: data.holdProbe ?? state.holdProbe,
+      holdTemp: data.holdTemp ?? state.holdTemp,
+      holdActive: data.holdActive ?? state.holdActive,
     });
   },
 
@@ -176,6 +187,10 @@ export const useSmokerStore = create<SmokerState>((set, get) => ({
   },
 
   setCookTimer: (totalSeconds: number) => set({ cookTimer: totalSeconds }),
+
+  // 0, 0 turns Auto-Hold off; the device keeps holdActive until its next status
+  setHold: (holdProbe: number, holdTemp: number) =>
+    set(holdProbe === 0 ? { holdProbe: 0, holdTemp: 0, holdActive: false } : { holdProbe, holdTemp }),
 
   setIsConnecting: (status: boolean) => set({ isConnecting: status }),
 }));

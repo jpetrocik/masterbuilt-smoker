@@ -1,0 +1,64 @@
+#include "hold.h"
+#include "config.h"
+#include "parse.h"
+
+void hold_setProbe(HoldState &hold, const char *text)
+{
+  long probe;
+  if (!parse_wholeNumber(text, probe))
+  {
+    return;
+  }
+  if (probe == 0)
+  {
+    hold_clear(hold);
+  }
+  else if (probe >= 1 && probe <= PROBE_COUNT)
+  {
+    hold.probe = (uint8_t)probe;
+  }
+}
+
+bool hold_setTemp(HoldState &hold, const char *text)
+{
+  long tenths;
+  if (!parse_tenths(text, tenths))
+  {
+    return false;
+  }
+  double temp = tenths / 10.0;
+  if (tenths == 0)
+  {
+    hold_clear(hold);
+    return false;
+  }
+  if (temp < HOLD_MIN_TEMP || temp > MAX_TEMP)
+  {
+    return false;
+  }
+  hold.temp = temp;
+  return true;
+}
+
+void hold_clear(HoldState &hold)
+{
+  hold = HoldState();
+}
+
+void hold_clearIfActive(HoldState &hold)
+{
+  if (hold.active)
+  {
+    hold_clear(hold);
+  }
+}
+
+bool hold_isArmed(const HoldState &hold)
+{
+  return hold.probe >= 1 && hold.probe <= PROBE_COUNT && hold.temp >= HOLD_MIN_TEMP && !hold.active;
+}
+
+bool hold_shouldTrigger(const HoldState &hold, bool probeAtTarget)
+{
+  return hold_isArmed(hold) && probeAtTarget;
+}
