@@ -1,6 +1,6 @@
 // server/src/brisket/brisketRecipeService.ts
 import { telemetryEmitter } from '../utils/eventEmitter';
-import { publishCommand } from '../mqtt/mqttService';
+import { publishSetting } from '../mqtt/mqttService';
 import { SmokerTelemetryData } from '../types';
 
 const SAMPLE_INTERVAL_MS = 15 * 60 * 1000; // 15 minutes
@@ -85,8 +85,8 @@ export function startBrisketRecipe(smokerId: string): void {
   recipeStates.set(smokerId, state);
 
   // Publish initial commands
-  publishCommand(smokerId, `setTemp=${BRISKET_START_COOK_TEMP_F}`);
-  publishCommand(smokerId, `setProbe1Target=${RESTING_TRANSITION_PROBE_TEMP_F}`);
+  publishSetting(smokerId, 'targetTemp', BRISKET_START_COOK_TEMP_F);
+  publishSetting(smokerId, 'probe1Target', RESTING_TRANSITION_PROBE_TEMP_F);
 
   console.log(`[BrisketRecipe] smokerId=${smokerId} initialized to ${BRISKET_START_COOK_TEMP_F}°F pit, ${RESTING_TRANSITION_PROBE_TEMP_F}°F probe target`);
 }
@@ -112,7 +112,7 @@ export function initBrisketRecipeService(): void {
     }
 
     // Skip if no probe1 temperature reading
-    if (data.probe1Temperature === undefined) {
+    if (data.probe1Temperature === null) {
       return;
     }
 
@@ -132,7 +132,7 @@ export function initBrisketRecipeService(): void {
       if (!state.restingNotified && (state.cumulativeCollagenPercent >= COLLAGEN_RESTING_THRESHOLD || data.probe1Temperature >= RESTING_TRANSITION_PROBE_TEMP_F)) {
         state.restingNotified = true;
         state.phase = 'resting';
-        publishCommand(data.smokerId, `setTemp=${BRISKET_RESTING_COOK_TEMP_F}`);
+        publishSetting(data.smokerId, 'targetTemp', BRISKET_RESTING_COOK_TEMP_F);
         console.log(`[BrisketRecipe] smokerId=${data.smokerId} resting phase started (collagen=${state.cumulativeCollagenPercent.toFixed(2)}%, temp=${data.probe1Temperature}°F) — lowering temp to ${BRISKET_RESTING_COOK_TEMP_F}°F`);
         telemetryEmitter.emit('sendNotification', data.smokerId, 'Brisket Resting', 'Collagen rendering is complete — your brisket is resting.');
       }
@@ -158,7 +158,7 @@ export function initBrisketRecipeService(): void {
     // Transition to wrapped phase
     state.wrappedNotified = true;
     state.phase = 'wrapped';
-    publishCommand(smokerId, `setTemp=${BRISKET_WRAP_COOK_TEMP_F}`);
+    publishSetting(smokerId, 'targetTemp', BRISKET_WRAP_COOK_TEMP_F);
     console.log(`[BrisketRecipe] smokerId=${smokerId} stall detected at ${probeTemp}°F — transitioning to wrapped phase, raising temp to ${BRISKET_WRAP_COOK_TEMP_F}°F`);
     telemetryEmitter.emit('sendNotification', smokerId, 'Wrap Your Brisket!', `Stall detected at ${probeTemp}°F — time to wrap.`);
   });

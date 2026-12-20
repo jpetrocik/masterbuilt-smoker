@@ -3,7 +3,7 @@ import { telemetryEmitter } from '../utils/eventEmitter';
 import { SmokerTelemetryData } from '../types';
 import { getTokensForSmoker } from '../database/database';
 import { messaging } from '../firebase/firebaseAdmin';
-import { getAndUpdateCookTimerNotificationLock, getAndUpdateSmokerTemperatureNotificationLock, getAndUpdateProbeTemperatureNotificationLock, getAndUpdatePresenceLock } from '../state/smokerState';
+import { getAndUpdateCookTimerNotificationLock, getAndUpdateSmokerTemperatureNotificationLock, getAndUpdateProbeTemperatureNotificationLock, getAndUpdatePresenceLock, getAndUpdateCannotReachTargetNotificationLock } from '../state/smokerState';
 
 export function initNotificationService(): void {
   telemetryEmitter.on('telemetry', (smokerTelemetryData: SmokerTelemetryData) => {
@@ -16,10 +16,10 @@ export function initNotificationService(): void {
   });
 
   // Add listener for stall detection events
-  telemetryEmitter.on('stallDetected', (smokerId: string, probeIndex: number, probeTemp: number) => {
+  telemetryEmitter.on('stallDetected', (smokerId: string, probeIndex: number, probeTemp: number, probeLabel: string, unit: 'F' | 'C') => {
     const tokens = getTokensForSmoker(smokerId);
     if (tokens.length > 0) {
-      sendNotification(tokens, 'Meat Stall Detected!', `Probe ${probeIndex} has entered the stall at ${probeTemp}°F.`);
+      sendNotification(tokens, 'Meat Stall Detected!', `${probeName(probeIndex, probeLabel)} has entered the stall at ${probeTemp}°${unit}.`);
     }
   });
 
@@ -32,8 +32,13 @@ export function initNotificationService(): void {
   });
 }
 
+// The probe's label from the status, or "Probe N" while it has none
+function probeName(probeIndex: number, probeLabel: string): string {
+  return probeLabel ? probeLabel : `Probe ${probeIndex}`;
+}
+
 function evaluateAndSend(smokerTelemetryData: SmokerTelemetryData): void {
-  const { smokerId, smokerTemperature, smokerTarget, cookTimer } = smokerTelemetryData;
+  const { smokerId, smokerTemperature, smokerTarget, cookTimer, unit, cannotReachTarget } = smokerTelemetryData;
 
   // --- Check Smoker Temperature ---
   if (smokerTarget > 0) {
@@ -41,7 +46,7 @@ function evaluateAndSend(smokerTelemetryData: SmokerTelemetryData): void {
     if (!lock.notified && smokerTemperature !== null && smokerTemperature >= smokerTarget) {
       const tokens = getTokensForSmoker(smokerId);
       if (tokens.length > 0) {
-        sendNotification(tokens, 'Smoker Ready!', `Smoker has reached ${smokerTarget}°F.`);
+        sendNotification(tokens, 'Smoker Ready!', `Smoker has reached ${smokerTarget}°${unit}.`);
         lock.notified = true; // Mark as notified to prevent duplicates until target changes
       }
     }
@@ -49,19 +54,30 @@ function evaluateAndSend(smokerTelemetryData: SmokerTelemetryData): void {
 
   //Checking probe temperatures for each probe
   for (let i = 1; i <= 4; i++) {
-    const probeTarget = smokerTelemetryData[`probe${i}Target` as keyof SmokerTelemetryData] as number | undefined;
-    const probeTemp = smokerTelemetryData[`probe${i}Temperature` as keyof SmokerTelemetryData] as number | undefined;
+    const probeTarget = smokerTelemetryData[`probe${i}Target` as keyof SmokerTelemetryData] as number;
+    const probeTemp = smokerTelemetryData[`probe${i}Temperature` as keyof SmokerTelemetryData] as number | null;
+    const probeLabel = smokerTelemetryData[`probe${i}Label` as keyof SmokerTelemetryData] as string;
 
     // --- Check Probe Temperatures ---
-    if (probeTarget !== undefined && probeTarget > 0 && probeTemp !== undefined) {
+    if (probeTarget > 0 && probeTemp !== null) {
       const lock = getAndUpdateProbeTemperatureNotificationLock(smokerId, i, probeTarget);
       if (!lock.notified && probeTemp >= probeTarget) {
         const tokens = getTokensForSmoker(smokerId);
         if (tokens.length > 0) {
-          sendNotification(tokens, 'Meat Ready!', `Probe ${i} has reached ${probeTarget}°F.`);
+          sendNotification(tokens, 'Meat Ready!', `${probeName(i, probeLabel)} has reached ${probeTarget}°${unit}.`);
           lock.notified = true; // Mark as notified to prevent duplicates until target changes
         }
       }
+    }
+  }
+
+  // --- Check Cannot Reach Target ---
+  const cannotReachTargetLock = getAndUpdateCannotReachTargetNotificationLock(smokerId, cannotReachTarget);
+  if (!cannotReachTargetLock.notified && cannotReachTarget) {
+    const tokens = getTokensForSmoker(smokerId);
+    if (tokens.length > 0) {
+      sendNotification(tokens, 'Smoker Cannot Reach Target', `The heater cannot get the smoker to ${smokerTarget}°${unit}. The cook continues.`);
+      cannotReachTargetLock.notified = true; // Mark as notified until the warning clears and returns
     }
   }
 

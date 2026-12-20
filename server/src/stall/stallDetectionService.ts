@@ -27,13 +27,14 @@ export function initStallDetectionService(): void {
   setInterval(() => {
     for (const [smokerId, data] of latestTelemetryData.entries()) {
       for (let i = 1; i <= 4; i++) {
-        const probeTemp = data[`probe${i}Temperature` as keyof SmokerTelemetryData] as number | undefined;
-        if (probeTemp === undefined) continue;
+        const probeTemp = data[`probe${i}Temperature` as keyof SmokerTelemetryData] as number | null;
+        if (probeTemp === null) continue;
 
         const lock = getStallNotificationLock(smokerId, i);
         if (!lock.notified && detectMeatStall(smokerId, i, probeTemp, data.smokerTarget)) {
           lock.notified = true;
-          telemetryEmitter.emit('stallDetected', smokerId, i, probeTemp);
+          const probeLabel = data[`probe${i}Label` as keyof SmokerTelemetryData] as string;
+          telemetryEmitter.emit('stallDetected', smokerId, i, probeTemp, probeLabel, data.unit);
         }
       }
     }
@@ -54,11 +55,10 @@ export function initStallDetectionService(): void {
  *    - Stall is detected if temperature change is <= 2.0°F over the 11-minute span between windows.
  *    - This indicates the probe has stopped warming during active cooking.
  */
-function detectMeatStall(smokerId: string, probeIndex: number, probeTemp: number | undefined, smokerTarget: number): boolean {
+function detectMeatStall(smokerId: string, probeIndex: number, probeTemp: number, smokerTarget: number): boolean {
 
   // 1. Gating Conditions (Pre-checks)
   if (
-    probeTemp === undefined ||
     probeTemp < STALL_PROBE_TEMP_MIN_F ||
     smokerTarget < STALL_SMOKER_TARGET_MIN_F
   ) {
@@ -88,7 +88,7 @@ function detectMeatStall(smokerId: string, probeIndex: number, probeTemp: number
   const calculateSMA = (data: CookHistoryRow[]): number | null => {
     const filteredData = data
       .map(row => row[probeKey] as number | null)
-      .filter((temp): temp is number => temp !== null && temp !== undefined);
+      .filter((temp): temp is number => temp !== null);
 
     // Ensure both data sets have enough points (>= 13) to calculate SMA
     if (filteredData.length < STALL_MIN_HISTORY_POINTS) {
