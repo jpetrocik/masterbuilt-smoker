@@ -9,5 +9,6 @@
   "bootReason": "powerOn",
   "resumeCook": null,
   "abortReason": null,
-  "abortAfterSeconds": 60
+  "abortAfterSeconds": 60,
+  "cabinetSensorFaultAfterSeconds": null
 }

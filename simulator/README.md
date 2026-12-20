@@ -11,7 +11,7 @@ without hardware.
 - Publishes retained telemetry to `smoker/<smokerId>/status` every 5 seconds
 - Accepts commands on `smoker/<smokerId>/set/<key>`, and on the legacy `smoker/<smokerId>/command`
 - Simulates unplugged probes and a smoker that cannot reach its target
-- Simulates a safety abort and a cook resumed after a reset
+- Simulates a safety abort, a failed cabinet sensor and a cook resumed after a reset
 
 ## Installation
 
@@ -35,7 +35,8 @@ Edit `config.json`:
   "bootReason": "powerOn",
   "resumeCook": null,
   "abortReason": null,
-  "abortAfterSeconds": 60
+  "abortAfterSeconds": 60,
+  "cabinetSensorFaultAfterSeconds": null
 }
 ```
 
@@ -63,6 +64,10 @@ Edit `config.json`:
   resumed). As the firmware, an abort ends the cook, the heat stays off, a non-zero `targetTemp` is
   ignored, and it stays aborted until the simulator is restarted
 - **abortAfterSeconds**: seconds after start before the abort (default 60; not used by `"adc"`)
+- **cabinetSensorFaultAfterSeconds**: seconds after start before the cabinet sensor fails, open or
+  shorted, and stays failed (default `null`, never). As the firmware, the last reading holds for 1.5 s
+  (3 bad samples in a row), then `smokerTemperature` turns `null` and the smoker aborts with
+  `"cabinetSensor"`, unless it has already aborted
 
 Command-line overrides: `--smokerId <id>` and `--probes <0-4>`.
 
@@ -123,7 +128,8 @@ other `setX` to `x` (`setProbe1Target=165` is `probe1Target`).
 
 Probes 3 and 4 follow the same pattern. `cookTimer` is the seconds left on the cook timer (0 when
 none is set), `cookTime` the seconds since the cook started. A target of `0` means none is set; a
-probe temperature of `null` means the probe is unplugged. `abort` is `true` after a safety abort,
+probe temperature of `null` means the probe is unplugged; a `smokerTemperature` of `null`, that the
+cabinet has no reading. `abort` is `true` after a safety abort,
 and `abortReason` (sent only then) says why; `resumed` is `true` when this boot resumed a cook.
 
 ## MQTT Topics

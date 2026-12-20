@@ -67,6 +67,8 @@ if (abortReason !== null && !SIMULATED_ABORT_REASONS.includes(abortReason)) {
   abortReason = null;
 }
 const abortAtMs = abortReason === 'adc' ? 0 : (config.abortAfterSeconds ?? 60) * 1000;
+// The cabinet sensor fails (open or shorted) this many seconds after start and stays failed. null: never.
+const cabinetSensorFaultAfterSeconds = config.cabinetSensorFaultAfterSeconds ?? null;
 const startTime = Date.now();
 
 // Firmware limits (firmware/src/config.h), in °C
@@ -75,6 +77,8 @@ const MAX_TEMP = 135.0; // 275 F, highest accepted cabinet target
 const MIN_PROBE_TARGET = 23.9; // 75 F
 const MAX_PROBE_TARGET = 107.2; // 225 F
 const CANNOT_REACH_TARGET_DUTY = 0.99;
+const SENSOR_READ_INTERVAL_MS = 500;
+const SENSOR_ERROR_LIMIT = 3; // bad samples in a row before an input is open or failed
 const PROBE_LABEL_LENGTH = 12; // bytes
 
 // MQTT Topics
@@ -108,6 +112,7 @@ const state = {
   abort: { active: false, reason: '' }, // clears only by restarting the simulator (power-cycling)
   resumed: false,
   sensorsRead: true, // false once the +3V3 reference or the ADC has failed: no cabinet or probe reading
+  cabinetRead: true, // false once the cabinet sensor has failed
   probes: []
 };
 
@@ -382,6 +387,18 @@ function simulate() {
     abort(abortReason);
   }
 
+  // A failed cabinet sensor: the last reading holds until SENSOR_ERROR_LIMIT bad
+  // samples in a row, then the cabinet has no reading and, unless already aborted,
+  // the smoker aborts
+  if (cabinetSensorFaultAfterSeconds !== null && state.cabinetRead &&
+      now - startTime >= cabinetSensorFaultAfterSeconds * 1000 + SENSOR_ERROR_LIMIT * SENSOR_READ_INTERVAL_MS) {
+    state.cabinetRead = false;
+    console.log('Cabinet sensor fault');
+    if (!state.abort.active) {
+      abort('cabinetSensor');
+    }
+  }
+
   if (state.timerSet && now - state.timerStart >= state.timerDurationMs) {
     console.log('Cook time exceeded, turning off heating.');
     endCook();
@@ -439,7 +456,7 @@ function localIpAddress() {
 function buildPayload() {
   const now = Date.now();
   const payload = {
-    smokerTemperature: state.sensorsRead ? Math.round(state.temperature) : null,
+    smokerTemperature: state.sensorsRead && state.cabinetRead ? Math.round(state.temperature) : null,
     smokerTarget: state.targetTemperature,
     cookTimer: state.timerSet ? Math.max(0, Math.round((state.timerDurationMs - (now - state.timerStart)) / 1000)) : 0,
     cookTime: state.cookStarted ? Math.round((now - state.cookStartTime) / 1000) : 0,
@@ -494,6 +511,7 @@ console.log(`Unit: ${unit}`);
 console.log(`Active Probes: ${activeProbes}`);
 console.log(`Max Cabinet Temp: ${maxCabinetTemp === null ? 'none' : `${maxCabinetTemp}°${unit}`}`);
 console.log(`Abort: ${abortReason === null ? 'none' : `${abortReason} after ${abortAtMs / 1000} s`}`);
+console.log(`Cabinet Sensor Fault: ${cabinetSensorFaultAfterSeconds === null ? 'none' : `after ${cabinetSensorFaultAfterSeconds} s`}`);
 console.log(`Presence Topic: ${presenceTopic}`);
 console.log(`Status Topic: ${statusTopic}`);
 console.log(`Command Topics: ${setTopic}, ${commandTopic} (legacy)`);
