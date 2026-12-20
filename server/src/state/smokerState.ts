@@ -119,10 +119,11 @@ export function getAndUpdateCookTimerNotificationLock(smokerId: string, currentC
 
 /**
  * Checks if a stall notification has been sent for a specific probe.
+ * A new lock starts as not notified, so the probe can raise one stall notification.
  */
 export function getStallNotificationLock(smokerId: string, probeIndex: number): NotificationLock {
   const state = getSmokerState(smokerId);
-  const notificationLock: NotificationLock = state.stall[probeIndex] || getDefaultLock();
+  const notificationLock: NotificationLock = state.stall[probeIndex] || { lastSeenValue: -1, notified: false };
 
   // Ensure it's stored back in the state if it was newly created
   state.stall[probeIndex] = notificationLock; 
@@ -130,6 +131,15 @@ export function getStallNotificationLock(smokerId: string, probeIndex: number): 
   return notificationLock;
 }
 
+/**
+ * Clears the stall notification locks of every probe of a smoker, so each probe can notify again.
+ */
+export function clearStallNotificationLocks(smokerId: string): void {
+  const state = smokerStates.get(smokerId);
+  if (state) {
+    state.stall = {};
+  }
+}
 
 /**
  * Manages the notification lock for the smoker's cannot-reach-target warning.
