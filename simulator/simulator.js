@@ -47,6 +47,28 @@ if (activeProbesArgValue !== null) {
 const maxCabinetTemp = config.maxCabinetTemp ?? null;
 const cannotReachTargetMs = (config.cannotReachTargetMinutes ?? 30) * 60 * 1000;
 
+// Boot reasons and abort reasons the firmware sends (firmware/src/resume.cpp, status.h)
+const BOOT_REASONS = ['powerOn', 'software', 'crash', 'watchdog', 'brownout', 'other'];
+const RESUMING_BOOT_REASONS = ['software', 'crash', 'watchdog']; // resume_resetAllowsResume()
+const SIMULATED_ABORT_REASONS = ['overTemperature', 'reference', 'adc'];
+
+// Why this boot happened; a cook is resumed only after a software, crash or watchdog reset
+let bootReason = config.bootReason ?? 'powerOn';
+if (!BOOT_REASONS.includes(bootReason)) {
+  console.warn(`Invalid bootReason "${bootReason}", using powerOn.`);
+  bootReason = 'powerOn';
+}
+// The cook that was running before the reset: { targetTemp, cookMinutes, timerMinutes }. null: none.
+const resumeCook = config.resumeCook ?? null;
+// Abort abortAfterSeconds after start with this reason; "adc" aborts at start (a failed ADC start). null: never.
+let abortReason = config.abortReason ?? null;
+if (abortReason !== null && !SIMULATED_ABORT_REASONS.includes(abortReason)) {
+  console.warn(`Invalid abortReason "${abortReason}", no abort simulated.`);
+  abortReason = null;
+}
+const abortAtMs = abortReason === 'adc' ? 0 : (config.abortAfterSeconds ?? 60) * 1000;
+const startTime = Date.now();
+
 // Firmware limits (firmware/src/config.h), in °C
 const MIN_TEMP = 23.9; // 75 F, lowest accepted cabinet target
 const MAX_TEMP = 135.0; // 275 F, highest accepted cabinet target
@@ -83,6 +105,9 @@ const state = {
   fullPowerSince: 0,
   smokerNextIncrementTime: 0,
   tuning: { kp: null, ki: null, kd: null },
+  abort: { active: false, reason: '' }, // clears only by restarting the simulator (power-cycling)
+  resumed: false,
+  sensorsRead: true, // false once the +3V3 reference or the ADC has failed: no cabinet or probe reading
   probes: []
 };
 
@@ -94,6 +119,44 @@ for (let i = 0; i < PROBE_COUNT; i++) {
     label: `Probe ${i + 1}`,
     nextIncrementTime: 0
   });
+}
+
+// Ends the cook and stays aborted, like the firmware's abort handling in loop()
+function abort(reason) {
+  endCook();
+  state.abort = { active: true, reason };
+  console.log(`Aborted: ${reason}`);
+}
+
+// At start, like the firmware's setup(): a failed ADC start aborts, otherwise
+// the cook before the reset is resumed when the boot reason allows it
+function boot() {
+  console.log(`Boot reason: ${bootReason}`);
+  if (abortReason === 'adc') {
+    state.sensorsRead = false;
+    abort('adc');
+    return;
+  }
+  if (resumeCook === null) {
+    return;
+  }
+  if (!RESUMING_BOOT_REASONS.includes(bootReason)) {
+    console.log(`Cook not resumed: boot reason ${bootReason}`);
+    return;
+  }
+  const now = Date.now();
+  state.targetTemperature = resumeCook.targetTemp;
+  state.temperature = resumeCook.targetTemp; // a reset takes seconds: the cabinet is still hot
+  state.cookStarted = true;
+  state.cookStartTime = now - (resumeCook.cookMinutes ?? 0) * 60 * 1000;
+  state.fullPowerSince = now;
+  if (resumeCook.timerMinutes) {
+    state.timerSet = true;
+    state.timerStart = now;
+    state.timerDurationMs = resumeCook.timerMinutes * 60 * 1000;
+  }
+  state.resumed = true;
+  console.log(`Cook resumed after reset: target ${resumeCook.targetTemp}°${unit}`);
 }
 
 // Connect to MQTT broker
@@ -183,6 +246,10 @@ function setTargetTemperature(value) {
   if (requestedTemp === null || requestedTemp === 0) {
     endCook();
     console.log('Smoker turned OFF');
+    return;
+  }
+  if (state.abort.active) {
+    console.log('Aborted: restart the simulator to clear');
     return;
   }
   if (!inLocalRange(requestedTemp, MIN_TEMP, MAX_TEMP)) {
@@ -307,6 +374,14 @@ function checkCannotReachTarget(now) {
 function simulate() {
   const now = Date.now();
 
+  if (abortReason !== null && !state.abort.active && now - startTime >= abortAtMs) {
+    // A failed +3V3 reference leaves the cabinet and the probes unread
+    if (abortReason === 'reference') {
+      state.sensorsRead = false;
+    }
+    abort(abortReason);
+  }
+
   if (state.timerSet && now - state.timerStart >= state.timerDurationMs) {
     console.log('Cook time exceeded, turning off heating.');
     endCook();
@@ -345,7 +420,7 @@ function simulate() {
   checkCannotReachTarget(now);
 
   for (const probe of state.probes) {
-    probe.alarm = probe.current !== null && probe.target > 0 && probe.current > probe.target;
+    probe.alarm = state.sensorsRead && probe.current !== null && probe.target > 0 && probe.current > probe.target;
   }
 }
 
@@ -364,7 +439,7 @@ function localIpAddress() {
 function buildPayload() {
   const now = Date.now();
   const payload = {
-    smokerTemperature: Math.round(state.temperature),
+    smokerTemperature: state.sensorsRead ? Math.round(state.temperature) : null,
     smokerTarget: state.targetTemperature,
     cookTimer: state.timerSet ? Math.max(0, Math.round((state.timerDurationMs - (now - state.timerStart)) / 1000)) : 0,
     cookTime: state.cookStarted ? Math.round((now - state.cookStartTime) / 1000) : 0,
@@ -375,11 +450,19 @@ function buildPayload() {
 
   state.probes.forEach((probe, i) => {
     const probeNum = i + 1;
-    payload[`probe${probeNum}Temperature`] = probe.current === null ? null : Math.round(probe.current);
+    payload[`probe${probeNum}Temperature`] = probe.current === null || !state.sensorsRead ? null : Math.round(probe.current);
     payload[`probe${probeNum}Target`] = probe.target;
     payload[`probe${probeNum}Alarm`] = probe.alarm;
     payload[`probe${probeNum}Label`] = probe.label;
   });
+
+  // abortReason only while aborted
+  payload.abort = state.abort.active;
+  if (state.abort.active) {
+    payload.abortReason = state.abort.reason;
+  }
+  payload.bootReason = bootReason;
+  payload.resumed = state.resumed;
 
   // Diagnostics
   payload.rssi = -50 - Math.floor(Math.random() * 10);
@@ -410,7 +493,10 @@ console.log(`Publish Interval: ${publishInterval}ms`);
 console.log(`Unit: ${unit}`);
 console.log(`Active Probes: ${activeProbes}`);
 console.log(`Max Cabinet Temp: ${maxCabinetTemp === null ? 'none' : `${maxCabinetTemp}°${unit}`}`);
+console.log(`Abort: ${abortReason === null ? 'none' : `${abortReason} after ${abortAtMs / 1000} s`}`);
 console.log(`Presence Topic: ${presenceTopic}`);
 console.log(`Status Topic: ${statusTopic}`);
 console.log(`Command Topics: ${setTopic}, ${commandTopic} (legacy)`);
 console.log('Press Ctrl+C to stop');
+
+boot();

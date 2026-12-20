@@ -11,6 +11,7 @@ without hardware.
 - Publishes retained telemetry to `smoker/<smokerId>/status` every 5 seconds
 - Accepts commands on `smoker/<smokerId>/set/<key>`, and on the legacy `smoker/<smokerId>/command`
 - Simulates unplugged probes and a smoker that cannot reach its target
+- Simulates a safety abort and a cook resumed after a reset
 
 ## Installation
 
@@ -30,7 +31,11 @@ Edit `config.json`:
   "activeProbes": 4,
   "unit": "F",
   "maxCabinetTemp": null,
-  "cannotReachTargetMinutes": 30
+  "cannotReachTargetMinutes": 30,
+  "bootReason": "powerOn",
+  "resumeCook": null,
+  "abortReason": null,
+  "abortAfterSeconds": 60
 }
 ```
 
@@ -45,6 +50,19 @@ Edit `config.json`:
   power and `cannotReachTarget` turns true after `cannotReachTargetMinutes`
 - **cannotReachTargetMinutes**: minutes at full power below the target before `cannotReachTarget`
   (default 30, as the firmware; lower it to test quickly)
+- **bootReason**: why the simulated device last restarted, sent as `bootReason`: `"powerOn"`
+  (default), `"software"`, `"crash"`, `"watchdog"`, `"brownout"` or `"other"`
+- **resumeCook**: the cook that was running before the restart (default `null`, none), for example
+  `{ "targetTemp": 225, "cookMinutes": 120, "timerMinutes": 240 }` (target in the display unit, minutes
+  already cooked, minutes left on the cook timer; `timerMinutes` 0 or left out: no timer). As the
+  firmware, it is resumed only when `bootReason` is `"software"`, `"crash"` or `"watchdog"`; then the
+  cook runs on from the start, with the cabinet at the target, and `resumed` is `true`
+- **abortReason**: simulates a safety abort (default `null`, none): `"overTemperature"`,
+  `"reference"` (the +3V3 reference failed: the cabinet and probe temperatures turn `null`) or
+  `"adc"` (the ADC failed to start: aborted from the start, every temperature `null`, nothing
+  resumed). As the firmware, an abort ends the cook, the heat stays off, a non-zero `targetTemp` is
+  ignored, and it stays aborted until the simulator is restarted
+- **abortAfterSeconds**: seconds after start before the abort (default 60; not used by `"adc"`)
 
 Command-line overrides: `--smokerId <id>` and `--probes <0-4>`.
 
@@ -94,6 +112,9 @@ other `setX` to `x` (`setProbe1Target=165` is `probe1Target`).
   "probe2Target": 0,
   "probe2Alarm": false,
   "probe2Label": "Probe 2",
+  "abort": false,
+  "bootReason": "powerOn",
+  "resumed": false,
   "rssi": -55,
   "ip": "192.168.1.50",
   "uptime": 3600
@@ -102,7 +123,8 @@ other `setX` to `x` (`setProbe1Target=165` is `probe1Target`).
 
 Probes 3 and 4 follow the same pattern. `cookTimer` is the seconds left on the cook timer (0 when
 none is set), `cookTime` the seconds since the cook started. A target of `0` means none is set; a
-probe temperature of `null` means the probe is unplugged.
+probe temperature of `null` means the probe is unplugged. `abort` is `true` after a safety abort,
+and `abortReason` (sent only then) says why; `resumed` is `true` when this boot resumed a cook.
 
 ## MQTT Topics
 

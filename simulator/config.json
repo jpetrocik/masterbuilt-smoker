@@ -5,5 +5,9 @@
   "activeProbes": 1,
   "unit": "F",
   "maxCabinetTemp": null,
-  "cannotReachTargetMinutes": 30
+  "cannotReachTargetMinutes": 30,
+  "bootReason": "powerOn",
+  "resumeCook": null,
+  "abortReason": null,
+  "abortAfterSeconds": 60
 }
