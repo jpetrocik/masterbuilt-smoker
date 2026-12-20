@@ -318,7 +318,7 @@ function simulate() {
     // target, the heater runs flat out
     const atCeilingBelowTarget = state.temperature >= ceiling && ceiling < state.targetTemperature;
     const tempDiff = state.targetTemperature - state.temperature;
-    state.dutyCycle = atCeilingBelowTarget ? 1 : Math.max(0, Math.min(1, 0.5 + tempDiff * 0.05));
+    state.dutyCycle = atCeilingBelowTarget ? 1 : Math.max(0, Math.min(1, 0.5 + tempDiff * 0.09));
 
     // Probes rise slowly toward their target, never past the cabinet
     for (const probe of state.probes) {
