@@ -12,6 +12,7 @@
 #include "commands.h"
 #include "resume.h"
 #include "settings.h"
+#include "parse.h"
 
 #ifdef MQTT_ENABLED
 #include "mqtt.h"
@@ -208,72 +209,12 @@ void updateStatusLed()
   digitalWrite(LED_PIN, on ? HIGH : LOW);
 }
 
-// True with the number when text is a whole integer and nothing else.
-bool parseWholeNumber(const char *text, long &number)
-{
-  char *end;
-  number = strtol(text, &end, 10);
-  return end != text && *end == '\0';
-}
-
-// True with the number when text is a finite decimal number and nothing else.
-bool parseDecimal(const char *text, double &number)
-{
-  char *end;
-  number = strtod(text, &end);
-  return end != text && *end == '\0' && isfinite(number);
-}
-
-// True with the number in tenths when text is a decimal with at most one
-// digit after the point (^[+-]?\d+(\.\d)?$) and nothing else. Parsed as an
-// integer to avoid float edge cases; a huge number stops growing past 9999999
-// degrees, which is still out of every range. tenths is set only on success.
-bool parseTenths(const char *text, long &tenths)
-{
-  const char *p = text;
-  bool negative = *p == '-';
-  if (*p == '+' || *p == '-')
-  {
-    p++;
-  }
-  if (!isdigit((unsigned char)*p))
-  {
-    return false;
-  }
-  long number = 0;
-  while (isdigit((unsigned char)*p))
-  {
-    if (number < 1000000)
-    {
-      number = number * 10 + (*p - '0');
-    }
-    p++;
-  }
-  number *= 10;
-  if (*p == '.')
-  {
-    p++;
-    if (!isdigit((unsigned char)*p))
-    {
-      return false;
-    }
-    number += *p - '0';
-    p++;
-  }
-  if (*p != '\0')
-  {
-    return false;
-  }
-  tenths = negative ? -number : number;
-  return true;
-}
-
 // targetTemp: the cabinet target in °C, at most one decimal; 0 ends the cook,
 // and so does anything that doesn't parse, to fail safe; out of range is ignored.
 void setTargetTemperature(const char *value)
 {
   long tenths;
-  if (!parseTenths(value, tenths))
+  if (!parse_tenths(value, tenths))
   {
     Serial.printf("targetTemp '%s' doesn't parse, ending the cook\n", value);
     endCook();
@@ -318,7 +259,7 @@ void setTargetTemperature(const char *value)
 void setCookTime(const char *value)
 {
   long minutes;
-  if (!parseWholeNumber(value, minutes))
+  if (!parse_wholeNumber(value, minutes))
   {
     return;
   }
@@ -336,7 +277,7 @@ void setCookTime(const char *value)
 void setProbeTarget(int probe, const char *value)
 {
   long tenths;
-  if (!parseTenths(value, tenths))
+  if (!parse_tenths(value, tenths))
   {
     return;
   }
@@ -382,7 +323,7 @@ void setProbeLabel(int probe, const char *value)
 void setTuning(double &gain, const char *value)
 {
   double requestedGain;
-  if (!parseDecimal(value, requestedGain) || requestedGain < 0)
+  if (!parse_decimal(value, requestedGain) || requestedGain < 0)
   {
     return;
   }

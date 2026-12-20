@@ -145,7 +145,7 @@ queue, so no command reaches them.
 - Temperatures are °C, with at most one decimal (`107.2`, `135`, `0`), in commands and in the
   status; only the LCD converts to the display unit. Whole °F targets survive the trip: 75 °F is
   `23.9` and 225 °F is `107.2`, the limits in `config.h`. Commands are parsed into whole tenths
-  (`parseTenths()`, `^[+-]?\d+(\.\d)?$`), so `107.25`, `107.`, `.5`, `1e2` and whitespace don't
+  (`parse_tenths()`, `^[+-]?\d+(\.\d)?$`), so `107.25`, `107.`, `.5`, `1e2` and whitespace don't
   parse. The status sends `null` for no reading and `0` for no target.
 - `targetTemp` that doesn't parse ends the cook (fails safe); `probeNTarget`, `cookTime` and the PID
   gains that don't parse are ignored. A temperature that parses but is out of range (`-5`, `200`) is

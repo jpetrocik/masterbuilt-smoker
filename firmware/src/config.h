@@ -1,13 +1,6 @@
 #ifndef CONFIG_H
 #define CONFIG_H
 
-// Wi-Fi credentials live in the git-ignored secrets.h (review Q2).
-#if __has_include("secrets.h")
-#include "secrets.h"
-#else
-#error "src/secrets.h is missing: copy src/secrets.h.example to src/secrets.h and fill in the Wi-Fi credentials"
-#endif
-
 // Firmware version, and the controller board major it is built for
 // (compatibility table in NOTES.md)
 #define FW_VERSION "2.0.0"
