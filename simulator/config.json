@@ -3,7 +3,6 @@
   "mqttBroker": "mqtt://hermes:1883",
   "publishInterval": 5000,
   "activeProbes": 1,
-  "unit": "F",
   "maxCabinetTemp": null,
   "cannotReachTargetMinutes": 30,
   "bootReason": "powerOn",
