@@ -3,7 +3,7 @@ import { Request, Response } from 'express';
 import { registerFcmToken } from '../database/database';
 
 export function handleRegisterFcmToken(req: Request, res: Response): void {
-  const { smokerId, token, displayUnit } = req.body;
+  const { smokerId, token, displayUnit } = req.body ?? {};
 
   if (!smokerId || !token) {
     res.status(400).send({ error: 'smokerId and token are required' });

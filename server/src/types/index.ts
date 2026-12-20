@@ -7,6 +7,12 @@ export interface SmokerState {
 // A screen's display unit; everything on the wire and in history is °C
 export type TemperatureUnit = 'F' | 'C';
 
+// A phone's FCM token and the unit its notifications are written in
+export interface FcmToken {
+  token: string;
+  unit: TemperatureUnit;
+}
+
 // Temperatures and targets are °C, at most 1 decimal
 export interface SmokerTelemetryPayload {
   smokerTemperature: number | null; // null while the cabinet has no reading

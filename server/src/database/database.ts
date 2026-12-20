@@ -1,7 +1,7 @@
 import { DatabaseSync } from 'node:sqlite';
 import path from 'path';
 import config from '../config';
-import { CookHistoryRow, SmokerTelemetryData, TemperatureUnit } from '../types';
+import { CookHistoryRow, FcmToken, SmokerTelemetryData, TemperatureUnit } from '../types';
 
 // Initialize database
 const dbPath = path.resolve(config.database.path);
@@ -67,9 +67,9 @@ export function initDatabase(): void {
     )
   `);
   
-  // Databases created before the unit column: add it. Their tokens keep unit NULL, read as 'F'.
+  // Databases created before the unit column: add it. Their tokens get 'F'.
   if (!hasColumn('fcm_tokens', 'unit')) {
-    db.exec('ALTER TABLE fcm_tokens ADD COLUMN unit TEXT');
+    db.exec("ALTER TABLE fcm_tokens ADD COLUMN unit TEXT NOT NULL DEFAULT 'F'");
   }
 
   // Create index for faster queries
@@ -79,7 +79,7 @@ export function initDatabase(): void {
   `);
 }
 
-function hasColumn(table: string, column: string): boolean {
+function hasColumn(table: 'cook_history' | 'fcm_tokens', column: string): boolean {
   const columns = db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[];
   return columns.some(tableColumn => tableColumn.name === column);
 }
@@ -98,7 +98,7 @@ export function registerFcmToken(smokerId: string, token: string, displayUnit: u
   stmt.run(smokerId, token, Date.now(), toTemperatureUnit(displayUnit));
 }
 
-export function getTokensForSmoker(smokerId: string): { token: string; unit: TemperatureUnit }[] {
+export function getTokensForSmoker(smokerId: string): FcmToken[] {
   const stmt = db.prepare('SELECT token, unit FROM fcm_tokens WHERE smokerId = ?');
   const results = stmt.all(smokerId) as { token: string; unit: string | null }[];
   return results.map(row => ({ token: row.token, unit: toTemperatureUnit(row.unit) }));

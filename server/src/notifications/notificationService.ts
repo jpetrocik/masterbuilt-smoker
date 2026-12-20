@@ -1,6 +1,6 @@
 // server/src/notifications/notificationService.ts
 import { telemetryEmitter } from '../utils/eventEmitter';
-import { SmokerTelemetryData, TemperatureUnit } from '../types';
+import { FcmToken, SmokerTelemetryData, TemperatureUnit } from '../types';
 import { getTokensForSmoker } from '../database/database';
 import { messaging } from '../firebase/firebaseAdmin';
 import { getAndUpdateCookTimerNotificationLock, getAndUpdateSmokerTemperatureNotificationLock, getAndUpdateProbeTemperatureNotificationLock, getAndUpdatePresenceLock, getAndUpdateCannotReachTargetNotificationLock } from '../state/smokerState';
@@ -44,10 +44,12 @@ function formatTemperature(celsius: number, unit: TemperatureUnit): string {
 }
 
 // Sends one message per display unit, so each phone reads temperatures in its own unit
-function sendTemperatureNotification(tokens: { token: string; unit: TemperatureUnit }[], title: string, bodyInUnit: (unit: TemperatureUnit) => string): void {
+function sendTemperatureNotification(tokens: FcmToken[], title: string, bodyInUnit: (unit: TemperatureUnit) => string): void {
   for (const unit of ['F', 'C'] as const) {
     const unitTokens = tokens.filter(row => row.unit === unit).map(row => row.token);
-    sendNotification(unitTokens, title, bodyInUnit(unit));
+    if (unitTokens.length > 0) {
+      sendNotification(unitTokens, title, bodyInUnit(unit));
+    }
   }
 }
 
