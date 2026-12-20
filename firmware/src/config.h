@@ -109,7 +109,7 @@ static_assert(INPUT_REFERENCE == 0, "the +3V3 reference must be the first input"
 
 #define PROBE_LABEL_LENGTH 12 // longest probe label in bytes (the LCD fits about 10 characters)
 
-#define FAHRENHEIT // Comment out to use Celsius
+#define DEFAULT_DISPLAY_UNIT 'F' // 'F' or 'C': the display unit until one is saved (settings.h)
 
 // ---------------------------------------------------------------------------
 // Watchdog and cook resume (review S1)

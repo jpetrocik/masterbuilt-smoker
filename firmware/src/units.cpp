@@ -1,30 +1,36 @@
 #include <math.h>
 #include "config.h"
 #include "units.h"
+#include "settings.h"
+
+static bool units_isFahrenheit()
+{
+  return settings_get().displayUnit == DISPLAY_UNIT_F;
+}
 
 int units_toLocalTemperature(double celsius)
 {
-#ifdef FAHRENHEIT
-  return lround(celsius * 1.8 + 32);
-#else
+  if (units_isFahrenheit())
+  {
+    return lround(celsius * 1.8 + 32);
+  }
   return lround(celsius);
-#endif
 }
 
 double units_fromLocalTemperature(double localTemperature)
 {
-#ifdef FAHRENHEIT
-  return (localTemperature - 32) / 1.8;
-#else
+  if (units_isFahrenheit())
+  {
+    return (localTemperature - 32) / 1.8;
+  }
   return localTemperature;
-#endif
 }
 
 const char *units_symbol()
 {
-#ifdef FAHRENHEIT
-  return "F";
-#else
+  if (units_isFahrenheit())
+  {
+    return "F";
+  }
   return "C";
-#endif
 }

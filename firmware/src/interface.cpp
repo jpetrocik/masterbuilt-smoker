@@ -8,6 +8,7 @@
 #include <lvgl.h>
 #include "status.h"
 #include "units.h"
+#include "settings.h"
 
 uint32_t lcd_drawBufffer[DRAW_BUF_SIZE / 4];
 
@@ -81,7 +82,7 @@ void lcd_init(status_state *state)
     ui_init();
     for (int i = 0; i < PROBE_COUNT; i++)
     {
-        lcd_setProbeLabel(i, state->probeLabel[i]);
+        lcd_setProbeLabel(i, settings_get().probeLabel[i]);
     }
     Serial.println("Setup done");
 

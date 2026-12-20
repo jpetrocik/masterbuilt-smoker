@@ -22,7 +22,6 @@ struct status_state
   double probe[PROBE_COUNT] = {NO_TEMPERATURE, NO_TEMPERATURE, NO_TEMPERATURE, NO_TEMPERATURE};
   double targetProbe[PROBE_COUNT] = {0};
   bool alarmProbe[PROBE_COUNT] = {false};
-  char probeLabel[PROBE_COUNT][PROBE_LABEL_LENGTH + 1] = {""}; // saved in NVS (settings.h)
 
   // Cook: elapsed time since the target went from 0 to non-zero
   bool cookStarted = false;

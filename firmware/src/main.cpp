@@ -310,10 +310,11 @@ void setProbeTarget(int probe, const char *value)
 }
 
 // probeNLabel: truncated to PROBE_LABEL_LENGTH bytes, on a UTF-8 character
-// boundary, and saved in NVS.
+// boundary, and saved in NVS; empty or whitespace-only resets it to "Probe N".
 void setProbeLabel(int probe, const char *value)
 {
-  char *label = currentSmokerState.probeLabel[probe];
+  Settings updated = settings_get();
+  char *label = updated.probeLabel[probe];
   size_t length = strlen(value);
   if (length > PROBE_LABEL_LENGTH)
   {
@@ -326,9 +327,12 @@ void setProbeLabel(int probe, const char *value)
   memcpy(label, value, length);
   label[length] = '\0';
 
-  settings_saveProbeLabel(probe, label);
+  if (!settings_save(updated))
+  {
+    return;
+  }
 #ifdef LCD_SUPPORTED
-  lcd_setProbeLabel(probe, label);
+  lcd_setProbeLabel(probe, settings_get().probeLabel[probe]);
 #endif
 }
 
@@ -424,6 +428,9 @@ void setup(void)
   esp_task_wdt_init(WATCHDOG_TIMEOUT_S, true);
   esp_task_wdt_add(NULL);
 
+  // Before anything uses units_*, ws_init() or lcd_init()
+  settings_load();
+
   commands_init();
 
   currentSmokerState.bootReason = resume_bootReasonName();
@@ -443,11 +450,6 @@ void setup(void)
   else
   {
     currentSmokerState.resumed = resume_restore(&currentSmokerState, millis());
-  }
-
-  for (int i = 0; i < PROBE_COUNT; i++)
-  {
-    settings_loadProbeLabel(i, currentSmokerState.probeLabel[i]);
   }
 
   ws_init(&currentSmokerState, handleWifiState);
