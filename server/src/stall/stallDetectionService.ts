@@ -5,13 +5,13 @@ import { getHistoricalData } from '../database/database';
 import { getStallNotificationLock } from '../state/smokerState';
 
 // Stall detection configuration constants
-const STALL_SMOKER_TARGET_MIN_F = 170;
-const STALL_PROBE_TEMP_MIN_F = 140;
+const STALL_SMOKER_TARGET_MIN_C = 76.7; // 170 °F
+const STALL_PROBE_TEMP_MIN_C = 60.0; // 140 °F
 const STALL_HISTORY_WINDOW_MS = 15 * 60 * 1000;
 const STALL_MIN_HISTORY_AGE_MS = 15 * 60 * 1000;
 const STALL_MIN_HISTORY_POINTS = 13;
 const STALL_SMA_WINDOW_MS = 2 * 60 * 1000;  // 2-minute window for each SMA snapshot
-const STALL_DELTA_THRESHOLD_F = 2.0;
+const STALL_DELTA_THRESHOLD_C = 1.1; // 2.0 °F
 const STALL_CHECK_INTERVAL_MS = 5 * 60 * 1000;  // Run stall detection every 5 minutes for all smokers
 
 // Store current telemetry data per smokerId
@@ -34,7 +34,7 @@ export function initStallDetectionService(): void {
         if (!lock.notified && detectMeatStall(smokerId, i, probeTemp, data.smokerTarget)) {
           lock.notified = true;
           const probeLabel = data[`probe${i}Label` as keyof SmokerTelemetryData] as string;
-          telemetryEmitter.emit('stallDetected', smokerId, i, probeTemp, probeLabel, data.unit);
+          telemetryEmitter.emit('stallDetected', smokerId, i, probeTemp, probeLabel);
         }
       }
     }
@@ -46,21 +46,21 @@ export function initStallDetectionService(): void {
  *
  * Algorithm Logic:
  * 1. Gating Conditions:
- *    - Smoker target temperature must be >= 170°F.
- *    - Probe temperature must be >= 140°F.
+ *    - Smoker target temperature must be >= 76.7°C (170°F).
+ *    - Probe temperature must be >= 60.0°C (140°F).
  * 2. Smoothing (Noise Reduction):
  *    - Calculates SMA of probe temperature over a 2-minute recent window (now to now-2 min).
  *    - Calculates SMA of probe temperature over a 2-minute historical window (now-13 to now-15 min).
  * 3. Trigger Evaluation:
- *    - Stall is detected if temperature change is <= 2.0°F over the 11-minute span between windows.
+ *    - Stall is detected if temperature change is <= 1.1°C (2.0°F) over the 11-minute span between windows.
  *    - This indicates the probe has stopped warming during active cooking.
  */
 function detectMeatStall(smokerId: string, probeIndex: number, probeTemp: number, smokerTarget: number): boolean {
 
   // 1. Gating Conditions (Pre-checks)
   if (
-    probeTemp < STALL_PROBE_TEMP_MIN_F ||
-    smokerTarget < STALL_SMOKER_TARGET_MIN_F
+    probeTemp < STALL_PROBE_TEMP_MIN_C ||
+    smokerTarget < STALL_SMOKER_TARGET_MIN_C
   ) {
     return false;  // Gating condition failed
   }
@@ -109,10 +109,10 @@ function detectMeatStall(smokerId: string, probeIndex: number, probeTemp: number
 
   // Compare the two values to determine if a stall is occurring
   const delta = recentSMATemps - historicalSMATemps;
-  console.log(`[StallDetection] smokerId=${smokerId} probe${probeIndex}: recent SMA=${recentSMATemps.toFixed(1)}°F, historical SMA=${historicalSMATemps.toFixed(1)}°F, delta=${delta.toFixed(1)}°F, stalled=${delta <= STALL_DELTA_THRESHOLD_F}`);
+  console.log(`[StallDetection] smokerId=${smokerId} probe${probeIndex}: recent SMA=${recentSMATemps.toFixed(1)}°C, historical SMA=${historicalSMATemps.toFixed(1)}°C, delta=${delta.toFixed(1)}°C, stalled=${delta <= STALL_DELTA_THRESHOLD_C}`);
 
-  // If the temperature increase is <= 2.0°F over that 11-minute span, the meat has stalled.
-  if (delta <= STALL_DELTA_THRESHOLD_F) {
+  // If the temperature increase is <= 1.1°C over that 11-minute span, the meat has stalled.
+  if (delta <= STALL_DELTA_THRESHOLD_C) {
     return true;
   }
 

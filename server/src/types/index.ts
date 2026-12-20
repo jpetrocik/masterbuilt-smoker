@@ -4,6 +4,10 @@ export interface SmokerState {
   lastSeen: number;
 }
 
+// A screen's display unit; everything on the wire and in history is °C
+export type TemperatureUnit = 'F' | 'C';
+
+// Temperatures and targets are °C, at most 1 decimal
 export interface SmokerTelemetryPayload {
   smokerTemperature: number | null; // null while the cabinet has no reading
   smokerTarget: number; // 0 when unset
@@ -26,7 +30,6 @@ export interface SmokerTelemetryPayload {
   probe4Target: number; // 0 when unset
   probe4Alarm?: boolean;
   probe4Label: string;
-  unit: 'F' | 'C'; // unit of every temperature in the payload
   cannotReachTarget: boolean; // heater near full duty below target for 30 min; the cook continues
   rssi?: number; // Wi-Fi signal, dBm
   ip?: string;
@@ -38,7 +41,7 @@ export interface SmokerTelemetryData extends SmokerTelemetryPayload {
   timestamp: number;
 }
 
-// cook_history stores the temperatures, targets, timers and unit, not the labels or diagnostics
+// cook_history stores the temperatures, targets, timers, not the labels or diagnostics
 export interface CookHistoryRow extends Omit<SmokerTelemetryData,
   'probe1Label' | 'probe2Label' | 'probe3Label' | 'probe4Label' |
   'cannotReachTarget' | 'rssi' | 'ip' | 'uptime'> {
