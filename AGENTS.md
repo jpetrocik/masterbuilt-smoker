@@ -40,7 +40,7 @@ npm run lint
 pio run                   # build
 pio run --target upload   # upload over Wi-Fi (OTA, espota to 192.168.1.206)
 pio device monitor        # serial monitor, 115200 baud
-pio test                  # unit tests (firmware/test/ is nearly empty)
+pio test -e native        # unit tests on the PC (command parsers), no board needed
 ```
 Upload is OTA only (`upload_protocol = espota` in `platformio.ini`). A first flash, or a partition
 table change, needs a serial upload. The build needs `src/secrets.h`: copy `src/secrets.h.example`
