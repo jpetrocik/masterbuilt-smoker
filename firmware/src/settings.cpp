@@ -1,5 +1,6 @@
 #include <Arduino.h>
 #include <Preferences.h>
+#include <nvs.h>
 #include "config.h"
 #include "settings.h"
 
@@ -62,19 +63,27 @@ void settings_load()
     return;
   }
 
-  uint8_t unit = preferences.getUChar(DISPLAY_UNIT_KEY, settings_current.displayUnit);
-  if (settings_isValidDisplayUnit(unit))
+  if (preferences.isKey(DISPLAY_UNIT_KEY))
   {
-    settings_current.displayUnit = (DisplayUnit)unit;
+    uint8_t unit = preferences.getUChar(DISPLAY_UNIT_KEY, settings_current.displayUnit);
+    if (settings_isValidDisplayUnit(unit))
+    {
+      settings_current.displayUnit = (DisplayUnit)unit;
+    }
+    else
+    {
+      Serial.printf("Settings: invalid %s %u, using default\n", DISPLAY_UNIT_KEY, unit);
+    }
   }
 
-  char key[16];
+  char key[NVS_KEY_NAME_MAX_SIZE];
   for (int i = 0; i < PROBE_COUNT; i++)
   {
     settings_probeLabelKey(i, key, sizeof(key));
     char *label = settings_current.probeLabel[i];
     if (preferences.isKey(key) && preferences.getString(key, label, PROBE_LABEL_LENGTH + 1) == 0)
     {
+      Serial.printf("Settings: cannot read %s, using default\n", key);
       label[0] = '\0'; // unreadable or too long: the default below
     }
     settings_normalizeProbeLabel(i, label);
@@ -137,7 +146,7 @@ bool settings_save(const Settings &updated)
     }
   }
 
-  char key[16];
+  char key[NVS_KEY_NAME_MAX_SIZE];
   char defaultLabel[PROBE_LABEL_LENGTH + 1];
   for (int i = 0; i < PROBE_COUNT; i++)
   {

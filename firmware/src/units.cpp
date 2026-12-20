@@ -1,5 +1,4 @@
 #include <math.h>
-#include "config.h"
 #include "units.h"
 #include "settings.h"
 
