@@ -1,6 +1,6 @@
 // server/src/notifications/notificationService.ts
 import { telemetryEmitter } from '../utils/eventEmitter';
-import { SmokerTelemetryData } from '../types';
+import { FcmToken, SmokerTelemetryData, TemperatureUnit } from '../types';
 import { getTokensForSmoker } from '../database/database';
 import { messaging } from '../firebase/firebaseAdmin';
 import { getAndUpdateCookTimerNotificationLock, getAndUpdateSmokerTemperatureNotificationLock, getAndUpdateProbeTemperatureNotificationLock, getAndUpdatePresenceLock, getAndUpdateCannotReachTargetNotificationLock } from '../state/smokerState';
@@ -16,10 +16,10 @@ export function initNotificationService(): void {
   });
 
   // Add listener for stall detection events
-  telemetryEmitter.on('stallDetected', (smokerId: string, probeIndex: number, probeTemp: number, probeLabel: string, unit: 'F' | 'C') => {
+  telemetryEmitter.on('stallDetected', (smokerId: string, probeIndex: number, probeTemp: number, probeLabel: string) => {
     const tokens = getTokensForSmoker(smokerId);
     if (tokens.length > 0) {
-      sendNotification(tokens, 'Meat Stall Detected!', `${probeName(probeIndex, probeLabel)} has entered the stall at ${probeTemp}°${unit}.`);
+      sendTemperatureNotification(tokens, 'Meat Stall Detected!', unit => `${probeName(probeIndex, probeLabel)} has entered the stall at ${formatTemperature(probeTemp, unit)}.`);
     }
   });
 
@@ -27,7 +27,7 @@ export function initNotificationService(): void {
   telemetryEmitter.on('sendNotification', (smokerId: string, title: string, message: string) => {
     const tokens = getTokensForSmoker(smokerId);
     if (tokens.length > 0) {
-      sendNotification(tokens, title, message);
+      sendNotification(tokens.map(row => row.token), title, message);
     }
   });
 }
@@ -37,8 +37,24 @@ function probeName(probeIndex: number, probeLabel: string): string {
   return probeLabel ? probeLabel : `Probe ${probeIndex}`;
 }
 
+// A °C temperature in whole degrees of the unit, e.g. "225°F"
+function formatTemperature(celsius: number, unit: TemperatureUnit): string {
+  const degrees = unit === 'F' ? celsius * 9 / 5 + 32 : celsius;
+  return `${Math.round(degrees)}°${unit}`;
+}
+
+// Sends one message per display unit, so each phone reads temperatures in its own unit
+function sendTemperatureNotification(tokens: FcmToken[], title: string, bodyInUnit: (unit: TemperatureUnit) => string): void {
+  for (const unit of ['F', 'C'] as const) {
+    const unitTokens = tokens.filter(row => row.unit === unit).map(row => row.token);
+    if (unitTokens.length > 0) {
+      sendNotification(unitTokens, title, bodyInUnit(unit));
+    }
+  }
+}
+
 function evaluateAndSend(smokerTelemetryData: SmokerTelemetryData): void {
-  const { smokerId, smokerTemperature, smokerTarget, cookTimer, unit, cannotReachTarget } = smokerTelemetryData;
+  const { smokerId, smokerTemperature, smokerTarget, cookTimer, cannotReachTarget } = smokerTelemetryData;
 
   // --- Check Smoker Temperature ---
   if (smokerTarget > 0) {
@@ -46,7 +62,7 @@ function evaluateAndSend(smokerTelemetryData: SmokerTelemetryData): void {
     if (!lock.notified && smokerTemperature !== null && smokerTemperature >= smokerTarget) {
       const tokens = getTokensForSmoker(smokerId);
       if (tokens.length > 0) {
-        sendNotification(tokens, 'Smoker Ready!', `Smoker has reached ${smokerTarget}°${unit}.`);
+        sendTemperatureNotification(tokens, 'Smoker Ready!', unit => `Smoker has reached ${formatTemperature(smokerTarget, unit)}.`);
         lock.notified = true; // Mark as notified to prevent duplicates until target changes
       }
     }
@@ -64,7 +80,7 @@ function evaluateAndSend(smokerTelemetryData: SmokerTelemetryData): void {
       if (!lock.notified && probeTemp >= probeTarget) {
         const tokens = getTokensForSmoker(smokerId);
         if (tokens.length > 0) {
-          sendNotification(tokens, 'Meat Ready!', `${probeName(i, probeLabel)} has reached ${probeTarget}°${unit}.`);
+          sendTemperatureNotification(tokens, 'Meat Ready!', unit => `${probeName(i, probeLabel)} has reached ${formatTemperature(probeTarget, unit)}.`);
           lock.notified = true; // Mark as notified to prevent duplicates until target changes
         }
       }
@@ -76,7 +92,7 @@ function evaluateAndSend(smokerTelemetryData: SmokerTelemetryData): void {
   if (!cannotReachTargetLock.notified && cannotReachTarget) {
     const tokens = getTokensForSmoker(smokerId);
     if (tokens.length > 0) {
-      sendNotification(tokens, 'Smoker Cannot Reach Target', `The heater cannot get the smoker to ${smokerTarget}°${unit}. The cook continues.`);
+      sendTemperatureNotification(tokens, 'Smoker Cannot Reach Target', unit => `The heater cannot get the smoker to ${formatTemperature(smokerTarget, unit)}. The cook continues.`);
       cannotReachTargetLock.notified = true; // Mark as notified until the warning clears and returns
     }
   }
@@ -88,7 +104,7 @@ function evaluateAndSend(smokerTelemetryData: SmokerTelemetryData): void {
     if (!lock.notified && cookTimer === 0) {
       const tokens = getTokensForSmoker(smokerId);
       if (tokens.length > 0) {
-        sendNotification(tokens, 'Cook Finished!', 'Your cook timer has reached zero.');
+        sendNotification(tokens.map(row => row.token), 'Cook Finished!', 'Your cook timer has reached zero.');
         lock.notified = true; // Mark as notified to prevent duplicates until timer is reset
       }
     }
@@ -135,7 +151,7 @@ async function handlePresenceChangeNotification(smokerId: string, status: 'onlin
       console.log(`Starting 5-minute offline timer for smoker ${smokerId}`);
       lock.timerId = setTimeout(() => {
         console.log(`Smoker ${smokerId} is still offline after 5 minutes. Sending notification.`);
-        sendNotification(tokens, 'Smoker Offline!', `Your smoker has gone offline.`);
+        sendNotification(tokens.map(row => row.token), 'Smoker Offline!', `Your smoker has gone offline.`);
         lock.timerId = undefined;
       }, 5 * 60 * 1000);
       lock.notified = true; // Prevents creating multiple timers

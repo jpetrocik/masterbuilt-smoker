@@ -10,7 +10,7 @@
 #define COMMAND_VALUE_LENGTH 47 // longest accepted value, without the terminator
 #define COMMAND_QUEUE_LENGTH 8
 
-// A command: the key (e.g. "targetTemp") and its plain value (e.g. "225").
+// A command: the key (e.g. "targetTemp") and its plain value (e.g. "107.2").
 struct Command
 {
   char key[COMMAND_KEY_LENGTH + 1];

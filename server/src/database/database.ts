@@ -1,7 +1,7 @@
 import { DatabaseSync } from 'node:sqlite';
 import path from 'path';
 import config from '../config';
-import { CookHistoryRow, SmokerTelemetryData } from '../types';
+import { CookHistoryRow, FcmToken, SmokerTelemetryData, TemperatureUnit } from '../types';
 
 // Initialize database
 const dbPath = path.resolve(config.database.path);
@@ -45,15 +45,14 @@ export function initDatabase(): void {
       probe4Temperature REAL,
       probe4Target REAL,
       probe4Alarm INTEGER,
-      unit TEXT,
       FOREIGN KEY (smokerId) REFERENCES smokers(id) ON DELETE CASCADE
     )
   `);
 
-  // Databases created before the unit column: add it. Their rows keep unit NULL (all °F).
-  const cookHistoryColumns = db.prepare('PRAGMA table_info(cook_history)').all() as { name: string }[];
-  if (!cookHistoryColumns.some(column => column.name === 'unit')) {
-    db.exec('ALTER TABLE cook_history ADD COLUMN unit TEXT');
+  // History is °C now: drop the unit column of older databases. Their rows are not converted;
+  // retention purges them.
+  if (hasColumn('cook_history', 'unit')) {
+    db.exec('ALTER TABLE cook_history DROP COLUMN unit');
   }
   
   // Create fcm_tokens table
@@ -63,10 +62,16 @@ export function initDatabase(): void {
       smokerId TEXT NOT NULL,
       token TEXT NOT NULL UNIQUE,
       updated_at INTEGER NOT NULL,
+      unit TEXT NOT NULL DEFAULT 'F',
       FOREIGN KEY (smokerId) REFERENCES smokers(id) ON DELETE CASCADE
     )
   `);
   
+  // Databases created before the unit column: add it. Their tokens get 'F'.
+  if (!hasColumn('fcm_tokens', 'unit')) {
+    db.exec("ALTER TABLE fcm_tokens ADD COLUMN unit TEXT NOT NULL DEFAULT 'F'");
+  }
+
   // Create index for faster queries
   db.exec(`
     CREATE INDEX IF NOT EXISTS idx_cook_history_smoker_timestamp 
@@ -74,18 +79,29 @@ export function initDatabase(): void {
   `);
 }
 
-export function registerFcmToken(smokerId: string, token: string): void {
-  const stmt = db.prepare(`
-    INSERT OR REPLACE INTO fcm_tokens (smokerId, token, updated_at)
-    VALUES (?, ?, ?)
-  `);
-  stmt.run(smokerId, token, Date.now());
+function hasColumn(table: 'cook_history' | 'fcm_tokens', column: string): boolean {
+  const columns = db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[];
+  return columns.some(tableColumn => tableColumn.name === column);
 }
 
-export function getTokensForSmoker(smokerId: string): string[] {
-  const stmt = db.prepare('SELECT token FROM fcm_tokens WHERE smokerId = ?');
-  const results = stmt.all(smokerId) as { token: string }[];
-  return results.map(row => row.token);
+// 'C' or 'F'; anything else (missing, NULL, invalid) is 'F'
+function toTemperatureUnit(unitText: unknown): TemperatureUnit {
+  return unitText === 'C' ? 'C' : 'F';
+}
+
+// displayUnit is the phone's display unit, stored as 'C' or 'F' (anything else as 'F')
+export function registerFcmToken(smokerId: string, token: string, displayUnit: unknown): void {
+  const stmt = db.prepare(`
+    INSERT OR REPLACE INTO fcm_tokens (smokerId, token, updated_at, unit)
+    VALUES (?, ?, ?, ?)
+  `);
+  stmt.run(smokerId, token, Date.now(), toTemperatureUnit(displayUnit));
+}
+
+export function getTokensForSmoker(smokerId: string): FcmToken[] {
+  const stmt = db.prepare('SELECT token, unit FROM fcm_tokens WHERE smokerId = ?');
+  const results = stmt.all(smokerId) as { token: string; unit: string | null }[];
+  return results.map(row => ({ token: row.token, unit: toTemperatureUnit(row.unit) }));
 }
 
 export function insertTelemetry(data: SmokerTelemetryData): void {
@@ -97,9 +113,8 @@ export function insertTelemetry(data: SmokerTelemetryData): void {
       probe1Temperature, probe1Target, probe1Alarm,
       probe2Temperature, probe2Target, probe2Alarm,
       probe3Temperature, probe3Target, probe3Alarm,
-      probe4Temperature, probe4Target, probe4Alarm,
-      unit
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      probe4Temperature, probe4Target, probe4Alarm
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `);
   
   stmt.run(
@@ -121,8 +136,7 @@ export function insertTelemetry(data: SmokerTelemetryData): void {
     data.probe3Alarm ? 1 : 0,
     data.probe4Temperature ?? null,
     data.probe4Target ?? null,
-    data.probe4Alarm ? 1 : 0,
-    data.unit
+    data.probe4Alarm ? 1 : 0
   );
   
   // Update smoker status
@@ -163,9 +177,7 @@ export function getHistoricalData(smokerId: string, since: number): CookHistoryR
     ORDER BY timestamp ASC
   `);
   
-  // Rows stored before the unit column have unit NULL; they were all °F
-  const rows = stmt.all(smokerId, since) as unknown as (Omit<CookHistoryRow, 'unit'> & { unit: CookHistoryRow['unit'] | null })[];
-  return rows.map(row => ({ ...row, unit: row.unit ?? 'F' }));
+  return stmt.all(smokerId, since) as unknown as CookHistoryRow[];
 }
 
 export function purgeOldHistory(retentionHours: number): void {

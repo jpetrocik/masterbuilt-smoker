@@ -14,15 +14,18 @@ function App() {
     return isIOS() && !isStandalone();
   });
   const selectedSmokerId = useUserPreferenceStore((state) => state.selectedSmokerId);
+  const displayUnit = useUserPreferenceStore((state) => state.displayUnit);
 
   // Request notification permissions and register FCM token
   useEffect(() => {
+    // A newer run (smoker or unit changed) must not be overwritten by this one
+    let cancelled = false;
     const registerToken = async () => {
       if (selectedSmokerId) {
         try {
           const token = await getFCMToken();
-          if (token) {
-            await registerFcmToken(selectedSmokerId, token);
+          if (token && !cancelled) {
+            await registerFcmToken(selectedSmokerId, token, displayUnit);
             console.log('FCM token registered successfully');
           }
         } catch (err) {
@@ -32,7 +35,10 @@ function App() {
     };
 
     registerToken();
-  }, [selectedSmokerId]);
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedSmokerId, displayUnit]);
 
   // Handle foreground messages
   useEffect(() => {

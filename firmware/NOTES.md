@@ -140,11 +140,14 @@ WebSocket carry `setKey=value`, which `commands_enqueueLegacy()` turns into the 
 keys in `handleCommand()` are accepted; internal events (Wi-Fi state) don't go through the command
 queue, so no command reaches them.
 
-- Temperatures are whole numbers in the display unit. The range check compares whole display degrees
-  (`units_toLocalTemperature()` of the °C limits), because 75 °F is 23.89 °C, below the 23.9 of
-  `MIN_TEMP` and `MIN_PROBE_TARGET`, and 225 °F is 107.22 °C, above `MAX_PROBE_TARGET`.
-- `targetTemp` that isn't a whole integer ends the cook (fails safe); `probeNTarget`, `cookTime` and
-  the PID gains that don't parse are ignored.
+- Temperatures are °C, with at most one decimal (`107.2`, `135`, `0`), in commands and in the
+  status; only the LCD converts to the display unit. Whole °F targets survive the trip: 75 °F is
+  `23.9` and 225 °F is `107.2`, the limits in `config.h`. Commands are parsed into whole tenths
+  (`parseTenths()`, `^[+-]?\d+(\.\d)?$`), so `107.25`, `107.`, `.5`, `1e2` and whitespace don't
+  parse. The status sends `null` for no reading and `0` for no target.
+- `targetTemp` that doesn't parse ends the cook (fails safe); `probeNTarget`, `cookTime` and the PID
+  gains that don't parse are ignored. A temperature that parses but is out of range (`-5`, `200`) is
+  ignored; `0` ends the cook or clears the probe target.
 - Probe labels are saved in NVS (`settings.cpp`), cut to `PROBE_LABEL_LENGTH` bytes on a UTF-8
   character boundary. The worst-case status JSON (labels of escaped control characters) is about
   900 bytes, inside the 1024-byte status and MQTT buffers.
