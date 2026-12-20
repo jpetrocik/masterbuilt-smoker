@@ -1,7 +1,7 @@
 import { useState, useRef } from 'react';
 import { useLongPress } from '../lib/useLongPress';
 import type { TemperatureUnit } from '../lib/api';
-import type { TargetRange } from '../lib/temperatureLimits';
+import type { TargetRange } from '../lib/temperature';
 
 interface TargetTemperatureModalProps {
   isOpen: boolean;

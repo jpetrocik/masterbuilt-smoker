@@ -19,7 +19,6 @@ import { TargetTemperatureModal } from './TargetTemperatureModal';
 import { SmokerPickerModal } from './SmokerPickerModal';
 import { TimerSetModal } from './TimerSetModal';
 import { LostConnectionModal } from './LostConnectionModal';
-import { SMOKER_TARGET_RANGE, PROBE_TARGET_RANGE } from '../lib/temperatureLimits';
 import {
   toDisplayTemp,
   fromDisplayTemp,
@@ -27,6 +26,8 @@ import {
   formatTarget,
   DEFAULT_SMOKER_TARGET,
   DEFAULT_PROBE_TARGET,
+  SMOKER_TARGET_RANGE,
+  PROBE_TARGET_RANGE,
 } from '../lib/temperature';
 
 export const SmokerDashboard: React.FC = () => {

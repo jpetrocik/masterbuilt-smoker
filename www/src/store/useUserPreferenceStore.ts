@@ -26,7 +26,11 @@ export const useUserPreferenceStore = create<UserPreferenceState>()(
       name: 'user-preferences',
       // localStorage is edited by hand for now, so anything but 'C' falls back to 'F'
       merge: (persistedState, currentState) => {
-        const persisted = (persistedState ?? {}) as Partial<UserPreferenceState>;
+        const persisted = (
+          persistedState !== null && typeof persistedState === 'object' && !Array.isArray(persistedState)
+            ? persistedState
+            : {}
+        ) as Partial<UserPreferenceState>;
         return {
           ...currentState,
           ...persisted,

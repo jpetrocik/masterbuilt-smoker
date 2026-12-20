@@ -14,12 +14,31 @@ export const fromDisplayTemp = (displayTemp: number, unit: TemperatureUnit): num
 
 // null/undefined is no reading; 0 °C is a real reading.
 export const formatReading = (celsius: number | null | undefined, unit: TemperatureUnit): string =>
-  celsius === null || celsius === undefined ? '--' : toDisplayTemp(celsius, unit).toString();
+  Number.isFinite(celsius) ? toDisplayTemp(celsius as number, unit).toString() : '--';
 
 // 0 is an unset target, never 32 °F.
 export const formatTarget = (celsius: number, unit: TemperatureUnit): string =>
-  celsius === 0 ? '--' : toDisplayTemp(celsius, unit).toString();
+  Number.isFinite(celsius) && celsius !== 0 ? toDisplayTemp(celsius, unit).toString() : '--';
 
 // Where the target modal opens when the target is unset, in display degrees.
 export const DEFAULT_SMOKER_TARGET: Record<TemperatureUnit, number> = { F: 225, C: 107 };
 export const DEFAULT_PROBE_TARGET: Record<TemperatureUnit, number> = { F: 150, C: 65 };
+
+export interface TargetRange {
+  min: number;
+  max: number;
+}
+
+// The whole display degrees inside the firmware's accepted °C targets (firmware/src/config.h:
+// MIN_TEMP..MAX_TEMP 23.9..135.0, MIN_PROBE_TARGET..MAX_PROBE_TARGET 23.9..107.2). Keep in step
+// with config.h by hand. 0 is accepted on top of each range and means off (smoker) or no
+// target (probe).
+export const SMOKER_TARGET_RANGE: Record<TemperatureUnit, TargetRange> = {
+  F: { min: 75, max: 275 },
+  C: { min: 24, max: 135 },
+};
+
+export const PROBE_TARGET_RANGE: Record<TemperatureUnit, TargetRange> = {
+  F: { min: 75, max: 225 },
+  C: { min: 24, max: 107 },
+};

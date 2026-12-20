@@ -18,11 +18,13 @@ function App() {
 
   // Request notification permissions and register FCM token
   useEffect(() => {
+    // A newer run (smoker or unit changed) must not be overwritten by this one
+    let cancelled = false;
     const registerToken = async () => {
       if (selectedSmokerId) {
         try {
           const token = await getFCMToken();
-          if (token) {
+          if (token && !cancelled) {
             await registerFcmToken(selectedSmokerId, token, displayUnit);
             console.log('FCM token registered successfully');
           }
@@ -33,6 +35,9 @@ function App() {
     };
 
     registerToken();
+    return () => {
+      cancelled = true;
+    };
   }, [selectedSmokerId, displayUnit]);
 
   // Handle foreground messages
