@@ -4,5 +4,10 @@
   "publishInterval": 5000,
   "activeProbes": 1,
   "maxCabinetTemp": null,
-  "cannotReachTargetMinutes": 30
+  "cannotReachTargetMinutes": 30,
+  "bootReason": "powerOn",
+  "resumeCook": null,
+  "abortReason": null,
+  "abortAfterSeconds": 60,
+  "cabinetSensorFaultAfterSeconds": null
 }

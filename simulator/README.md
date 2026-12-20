@@ -11,6 +11,7 @@ without hardware.
 - Publishes retained telemetry to `smoker/<smokerId>/status` every 5 seconds
 - Accepts commands on `smoker/<smokerId>/set/<key>`, and on the legacy `smoker/<smokerId>/command`
 - Simulates unplugged probes and a smoker that cannot reach its target
+- Simulates a safety abort, a failed cabinet sensor and a cook resumed after a reset
 
 ## Installation
 
@@ -29,7 +30,12 @@ Edit `config.json`:
   "publishInterval": 5000,
   "activeProbes": 4,
   "maxCabinetTemp": null,
-  "cannotReachTargetMinutes": 30
+  "cannotReachTargetMinutes": 30,
+  "bootReason": "powerOn",
+  "resumeCook": null,
+  "abortReason": null,
+  "abortAfterSeconds": 60,
+  "cabinetSensorFaultAfterSeconds": null
 }
 ```
 
@@ -43,6 +49,25 @@ Edit `config.json`:
   power and `cannotReachTarget` turns true after `cannotReachTargetMinutes`
 - **cannotReachTargetMinutes**: minutes at full power below the target before `cannotReachTarget`
   (default 30, as the firmware; lower it to test quickly)
+- **bootReason**: why the simulated device last restarted, sent as `bootReason`: `"powerOn"`
+  (default), `"software"`, `"crash"`, `"watchdog"`, `"brownout"` or `"other"`
+- **resumeCook**: the cook that was running before the restart (default `null`, none), for example
+  `{ "targetTemp": 107.2, "cookMinutes": 120, "timerMinutes": 240 }` (target in °C with at most 1 decimal, minutes
+  already cooked, minutes left on the cook timer; `timerMinutes` 0 or left out: no timer). A
+  `targetTemp` outside 23.9-135.0, or with more than 1 decimal, is not resumed. As the firmware, it is resumed only when `bootReason`
+  is `"software"`, `"crash"` or `"watchdog"`; then the cook runs on from the start, with the cabinet at
+  the target (or `maxCabinetTemp`, if lower), and `resumed` is `true`
+- **abortReason**: simulates a safety abort (default `null`, none): `"overTemperature"`,
+  `"reference"` (the +3V3 reference failed: the cabinet and probe temperatures turn `null`) or
+  `"adc"` (the ADC failed to start: aborted from the start, every temperature `null`, nothing
+  resumed). As the firmware, an abort ends the cook, the heat stays off, a non-zero `targetTemp` is
+  ignored, and it stays aborted until the simulator is restarted. For a `"cabinetSensor"` abort, set
+  `cabinetSensorFaultAfterSeconds`
+- **abortAfterSeconds**: seconds after start before the abort (default 60; not used by `"adc"`)
+- **cabinetSensorFaultAfterSeconds**: seconds after start before the cabinet sensor fails, open or
+  shorted, and stays failed (default `null`, never). As the firmware, the last reading holds for 1.5 s
+  (3 bad samples in a row), then `smokerTemperature` turns `null` and the smoker aborts with
+  `"cabinetSensor"`, unless it has already aborted
 
 Command-line overrides: `--smokerId <id>` and `--probes <0-4>`.
 
@@ -92,6 +117,9 @@ other `setX` to `x` (`setProbe1Target=73.9` is `probe1Target`).
   "probe2Target": 0,
   "probe2Alarm": false,
   "probe2Label": "Probe 2",
+  "abort": false,
+  "bootReason": "powerOn",
+  "resumed": false,
   "rssi": -55,
   "ip": "192.168.1.50",
   "uptime": 3600
@@ -100,7 +128,9 @@ other `setX` to `x` (`setProbe1Target=73.9` is `probe1Target`).
 
 Temperatures are °C rounded to 1 decimal. Probes 3 and 4 follow the same pattern. `cookTimer` is the seconds left on the cook timer (0 when
 none is set), `cookTime` the seconds since the cook started. A target of `0` means none is set; a
-probe temperature of `null` means the probe is unplugged.
+probe temperature of `null` means the probe is unplugged; a `smokerTemperature` of `null`, that the
+cabinet has no reading. `abort` is `true` after a safety abort,
+and `abortReason` (sent only then) says why; `resumed` is `true` when this boot resumed a cook.
 
 ## MQTT Topics
 
