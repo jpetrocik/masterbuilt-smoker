@@ -8,10 +8,12 @@ Open work is tracked in GitHub issues.
 Firmware and boards are versioned separately (semver). A board's major version changes only when
 the firmware has to change. The versions are `FW_VERSION` and `BOARD_REV_MAJOR` in `src/config.h`.
 
-| Firmware | Controller board | Power module |
-|---|---|---|
-| 1.x | 2.x | 1.x |
-| 2.x | 3.x | 2.x |
+| Firmware | Controller board | Power module | Status |
+|---|---|---|---|
+| 1.x | 2.x | 1.x | End-of-life 2026-12-19 (`fw-v1.0.0`) |
+| 2.x | 3.x | 2.x | Supported (not released yet) |
+
+The server and app support every firmware major that isn't end-of-life.
 
 ## Thermistor inputs (controller board rev 3.0.0)
 
