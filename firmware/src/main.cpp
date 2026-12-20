@@ -226,8 +226,8 @@ bool parseDecimal(const char *text, double &number)
 
 // True with the number in tenths when text is a decimal with at most one
 // digit after the point (^[+-]?\d+(\.\d)?$) and nothing else. Parsed as an
-// integer to avoid float edge cases; a huge number stops growing at 10000000
-// tenths, which is still out of every range.
+// integer to avoid float edge cases; a huge number stops growing past 9999999
+// degrees, which is still out of every range. tenths is set only on success.
 bool parseTenths(const char *text, long &tenths)
 {
   const char *p = text;
@@ -240,16 +240,16 @@ bool parseTenths(const char *text, long &tenths)
   {
     return false;
   }
-  tenths = 0;
+  long number = 0;
   while (isdigit((unsigned char)*p))
   {
-    if (tenths < 1000000)
+    if (number < 1000000)
     {
-      tenths = tenths * 10 + (*p - '0');
+      number = number * 10 + (*p - '0');
     }
     p++;
   }
-  tenths *= 10;
+  number *= 10;
   if (*p == '.')
   {
     p++;
@@ -257,17 +257,14 @@ bool parseTenths(const char *text, long &tenths)
     {
       return false;
     }
-    tenths += *p - '0';
+    number += *p - '0';
     p++;
   }
   if (*p != '\0')
   {
     return false;
   }
-  if (negative)
-  {
-    tenths = -tenths;
-  }
+  tenths = negative ? -number : number;
   return true;
 }
 
@@ -276,7 +273,13 @@ bool parseTenths(const char *text, long &tenths)
 void setTargetTemperature(const char *value)
 {
   long tenths;
-  if (!parseTenths(value, tenths) || tenths == 0)
+  if (!parseTenths(value, tenths))
+  {
+    Serial.printf("targetTemp '%s' doesn't parse, ending the cook\n", value);
+    endCook();
+    return;
+  }
+  if (tenths == 0)
   {
     endCook();
     return;
@@ -291,6 +294,7 @@ void setTargetTemperature(const char *value)
   double newTargetTemp = tenths / 10.0;
   if (newTargetTemp < MIN_TEMP || newTargetTemp > MAX_TEMP)
   {
+    Serial.printf("targetTemp %s out of range, ignored\n", value);
     return;
   }
 

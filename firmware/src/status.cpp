@@ -1,4 +1,5 @@
 #include "status.h"
+#include <math.h>
 #include <ArduinoJson.h>
 #include <WiFi.h>
 #include "settings.h"
@@ -26,10 +27,11 @@ unsigned long status_cookElapsedSeconds(const status_state *state, unsigned long
   return state->cookStarted ? (now - state->cookStartTime) / 1000 : 0;
 }
 
-// °C rounded to one decimal, the unit of every temperature on the wire
+// °C rounded to one decimal, the unit of every temperature on the wire;
+// + 0.0 turns -0.0 (readings just below 0 °C) into 0
 static double status_roundToTenth(double celsius)
 {
-  return round(celsius * 10.0) / 10.0;
+  return round(celsius * 10.0) / 10.0 + 0.0;
 }
 
 char *status_stateJson(status_state *state)
