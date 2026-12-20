@@ -1,7 +1,7 @@
 #include "status.h"
+#include <math.h>
 #include <ArduinoJson.h>
 #include <WiFi.h>
-#include "units.h"
 #include "settings.h"
 
 JsonDocument status_statusJson;
@@ -27,6 +27,13 @@ unsigned long status_cookElapsedSeconds(const status_state *state, unsigned long
   return state->cookStarted ? (now - state->cookStartTime) / 1000 : 0;
 }
 
+// °C rounded to one decimal, the unit of every temperature on the wire;
+// + 0.0 turns -0.0 (readings just below 0 °C) into 0
+static double status_roundToTenth(double celsius)
+{
+  return round(celsius * 10.0) / 10.0 + 0.0;
+}
+
 char *status_stateJson(status_state *state)
 {
   unsigned long now = millis();
@@ -36,19 +43,18 @@ char *status_stateJson(status_state *state)
   // null while the cabinet has no reading
   if (state->temperature > NO_TEMPERATURE)
   {
-    status_statusJson["smokerTemperature"] = units_toLocalTemperature(state->temperature);
+    status_statusJson["smokerTemperature"] = status_roundToTenth(state->temperature);
   }
   else
   {
     status_statusJson["smokerTemperature"] = nullptr;
   }
-  // 0 means no target: sent as 0, not converted (0 °C would be sent as 32 °F)
-  status_statusJson["smokerTarget"] = state->targetTemperature > 0 ? units_toLocalTemperature(state->targetTemperature) : 0;
+  // 0 means no target
+  status_statusJson["smokerTarget"] = state->targetTemperature > 0 ? status_roundToTenth(state->targetTemperature) : 0;
   status_statusJson["cookTimer"] = status_timerRemainingSeconds(state, now);
   status_statusJson["cookTime"] = status_cookElapsedSeconds(state, now);
   status_statusJson["dutyCycle"] = state->dutyCycle;
   status_statusJson["cannotReachTarget"] = state->cannotReachTarget;
-  status_statusJson["unit"] = units_symbol();
 
   for (int i = 0; i < PROBE_COUNT; i++)
   {
@@ -56,7 +62,7 @@ char *status_stateJson(status_state *state)
     snprintf(key, sizeof(key), "probe%dTemperature", i + 1);
     if (state->probe[i] > NO_TEMPERATURE)
     {
-      status_statusJson[key] = units_toLocalTemperature(state->probe[i]);
+      status_statusJson[key] = status_roundToTenth(state->probe[i]);
     }
     else
     {
@@ -64,7 +70,7 @@ char *status_stateJson(status_state *state)
     }
 
     snprintf(key, sizeof(key), "probe%dTarget", i + 1);
-    status_statusJson[key] = state->targetProbe[i] > 0 ? units_toLocalTemperature(state->targetProbe[i]) : 0;
+    status_statusJson[key] = state->targetProbe[i] > 0 ? status_roundToTenth(state->targetProbe[i]) : 0;
 
     snprintf(key, sizeof(key), "probe%dAlarm", i + 1);
     status_statusJson[key] = state->alarmProbe[i];
