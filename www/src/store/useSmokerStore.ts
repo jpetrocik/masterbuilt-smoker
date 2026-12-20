@@ -1,7 +1,7 @@
 import { create } from 'zustand';
-import { type TelemetryData, type TemperatureUnit } from '../lib/api';
+import { type TelemetryData } from '../lib/api';
 
-export type { TelemetryData, TemperatureUnit };
+export type { TelemetryData };
 
 export type ProbeNumber = 1 | 2 | 3 | 4;
 
@@ -31,6 +31,7 @@ const probeFromTelemetry = (data: TelemetryData, probeNumber: ProbeNumber, previ
   };
 };
 
+// Temperatures are kept as received, in °C; screens convert them to the display unit.
 interface SmokerState {
   isOnline: boolean;
   isHeatOn: boolean;
@@ -43,7 +44,6 @@ interface SmokerState {
   probe2: ProbeState;
   probe3: ProbeState;
   probe4: ProbeState;
-  unit: TemperatureUnit;
   cannotReachTarget: boolean;
   historicalData: TelemetryData[];
   nextThreshold: number; // Timestamp for the next 1-minute threshold during downsampling
@@ -70,7 +70,6 @@ export const useSmokerStore = create<SmokerState>((set, get) => ({
   probe2: initialProbe(2),
   probe3: initialProbe(3),
   probe4: initialProbe(4),
-  unit: 'F',
   cannotReachTarget: false,
   historicalData: [],
   nextThreshold: 0,
@@ -92,8 +91,6 @@ export const useSmokerStore = create<SmokerState>((set, get) => ({
       probe2: probeFromTelemetry(data, 2, state.probe2),
       probe3: probeFromTelemetry(data, 3, state.probe3),
       probe4: probeFromTelemetry(data, 4, state.probe4),
-      // Live status and history rows both carry the unit (initHistoricalData applies the last row)
-      unit: data.unit ?? state.unit,
       cannotReachTarget: data.cannotReachTarget || false,
     });
   },

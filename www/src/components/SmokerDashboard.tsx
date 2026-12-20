@@ -13,13 +13,22 @@ import { cn } from '../lib/utils';
 import { useSmokerStore, type ProbeNumber } from '../store/useSmokerStore';
 import { useUserPreferenceStore } from '../store/useUserPreferenceStore';
 import { useTelemetryWebSocket, sendCommand } from '../lib/useTelemetryWebSocket';
-import type { Smoker } from '../lib/api';
+import type { Smoker, TemperatureUnit } from '../lib/api';
 import { getSmokers } from '../lib/api';
 import { TargetTemperatureModal } from './TargetTemperatureModal';
 import { SmokerPickerModal } from './SmokerPickerModal';
 import { TimerSetModal } from './TimerSetModal';
 import { LostConnectionModal } from './LostConnectionModal';
-import { SMOKER_TARGET_RANGE, PROBE_TARGET_RANGE } from '../lib/temperatureLimits';
+import {
+  toDisplayTemp,
+  fromDisplayTemp,
+  formatReading,
+  formatTarget,
+  DEFAULT_SMOKER_TARGET,
+  DEFAULT_PROBE_TARGET,
+  SMOKER_TARGET_RANGE,
+  PROBE_TARGET_RANGE,
+} from '../lib/temperature';
 
 export const SmokerDashboard: React.FC = () => {
   const { 
@@ -33,7 +42,6 @@ export const SmokerDashboard: React.FC = () => {
     probe2,
     probe3,
     probe4,
-    unit,
     cannotReachTarget,
     historicalData,
     isConnecting,
@@ -44,6 +52,7 @@ export const SmokerDashboard: React.FC = () => {
     setCarouselIndex,
     selectedSmokerId,
     setSelectedSmokerId,
+    displayUnit,
   } = useUserPreferenceStore();
   const [smokers, setSmokers] = useState<Smoker[]>([]);
   const [showPicker, setShowPicker] = useState(false);
@@ -57,6 +66,10 @@ export const SmokerDashboard: React.FC = () => {
   const [isTimerModalOpen, setIsTimerModalOpen] = useState(false);
 
   // --- Modal Handlers ---
+  // The modal edits whole display degrees; an unset target (0) opens at the default.
+  const modalTarget = (celsiusTarget: number, defaultTarget: Record<TemperatureUnit, number>): number =>
+    celsiusTarget ? toDisplayTemp(celsiusTarget, displayUnit) : defaultTarget[displayUnit];
+
   const handleOpenModal = (targetType: string, title: string, currentTarget: number) => {
     setModalState({
       isOpen: true,
@@ -70,9 +83,12 @@ export const SmokerDashboard: React.FC = () => {
     setModalState({ isOpen: false, targetType: '', title: '', currentTarget: 0 });
   };
 
-  const handleSetTarget = (newTemperature: number) => {
+  const handleSetTarget = (displayTarget: number) => {
     const { targetType } = modalState;
     if (!targetType) return;
+
+    // The store and the command are in °C
+    const newTemperature = fromDisplayTemp(displayTarget, displayUnit);
 
     let commandKey = '';
     
@@ -198,12 +214,6 @@ export const SmokerDashboard: React.FC = () => {
     return `${hrs.toString().padStart(2, '0')}:${mins.toString().padStart(2, '0')}`;
   };
 
-  // Format temperature for display
-  const formatTemp = (temp: number | null | undefined): string => {
-    if (temp === null || temp === undefined || temp === 0) return '--';
-    return Math.round(temp).toString();
-  };
-
   const probes = [
     { probeNumber: 1, probe: probe1 },
     { probeNumber: 2, probe: probe2 },
@@ -213,6 +223,9 @@ export const SmokerDashboard: React.FC = () => {
 
   // Prepare chart data from historical and live data
   const chartData = React.useMemo(() => {
+    const chartTemp = (celsius: number | null | undefined): number | null =>
+      celsius === null || celsius === undefined ? null : toDisplayTemp(celsius, displayUnit);
+
     return historicalData.map((item) => ({
       // 1. Keep the raw numerical timestamp. This becomes our true X-axis value.
       timestamp: item.timestamp, 
@@ -220,13 +233,13 @@ export const SmokerDashboard: React.FC = () => {
       // 2. Keep a formatted string just for the hover Tooltip to use
       time: item.timestamp ? new Date(item.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '',
       
-      // 3. Your temperature mappings must handle undefined values
-      probe1: item.probe1Temperature ?? null,
-      probe2: item.probe2Temperature ?? null,
-      probe3: item.probe3Temperature ?? null,
-      probe4: item.probe4Temperature ?? null,
+      // 3. Temperatures in the display unit; no reading stays null
+      probe1: chartTemp(item.probe1Temperature),
+      probe2: chartTemp(item.probe2Temperature),
+      probe3: chartTemp(item.probe3Temperature),
+      probe4: chartTemp(item.probe4Temperature),
     }));
-  }, [historicalData]);
+  }, [historicalData, displayUnit]);
 
   // Calculate hourly ticks for the X-axis
   const hourlyTicks = React.useMemo(() => {
@@ -282,8 +295,8 @@ export const SmokerDashboard: React.FC = () => {
         onSave={handleSetTarget}
         title={modalState.title}
         currentTarget={modalState.currentTarget}
-        unit={unit}
-        targetRange={modalState.targetType === 'smoker' ? SMOKER_TARGET_RANGE[unit] : PROBE_TARGET_RANGE[unit]}
+        unit={displayUnit}
+        targetRange={modalState.targetType === 'smoker' ? SMOKER_TARGET_RANGE[displayUnit] : PROBE_TARGET_RANGE[displayUnit]}
       />
       <TimerSetModal
         isOpen={isTimerModalOpen}
@@ -343,7 +356,7 @@ export const SmokerDashboard: React.FC = () => {
           >
             {/* Slide 1: Temp */}
             <div className="snap-start shrink-0 w-full flex flex-col items-center justify-center">
-              <button onClick={() => handleOpenModal('smoker', 'Smoker Temperature', smokerTarget || 150)}>
+              <button onClick={() => handleOpenModal('smoker', 'Smoker Temperature', modalTarget(smokerTarget, DEFAULT_SMOKER_TARGET))}>
                 <div className="flex items-center justify-center gap-2">
                   <Flame 
                     className={cn(
@@ -355,11 +368,11 @@ export const SmokerDashboard: React.FC = () => {
                     "text-7xl font-bold tracking-tighter",
                     isHeatOn ? "text-orange-500 [text-shadow:0_0_20px_rgba(249,115,22,0.6)]" : "text-zinc-400"
                   )}>
-                    {formatTemp(smokerTemperature)}°
+                    {formatReading(smokerTemperature, displayUnit)}°
                   </div>
                 </div>
                 <div className="text-zinc-500 text-xl mt-1">
-                  {formatTemp(smokerTarget)}°
+                  {formatTarget(smokerTarget, displayUnit)}°
                 </div>
               </button>
             </div>
@@ -423,7 +436,7 @@ export const SmokerDashboard: React.FC = () => {
           return (
             <button
               key={probeNumber}
-              onClick={() => handleOpenModal(`probe${probeNumber}`, `${probe.label} Alarm`, probe.target || 150)}
+              onClick={() => handleOpenModal(`probe${probeNumber}`, `${probe.label} Alarm`, modalTarget(probe.target, DEFAULT_PROBE_TARGET))}
               className="bg-zinc-900 border border-zinc-800 rounded-xl p-4 flex flex-col items-center justify-center text-left w-full min-w-0"
             >
               <div className="text-zinc-300 text-sm font-semibold mb-2 self-start w-full truncate">
@@ -431,10 +444,10 @@ export const SmokerDashboard: React.FC = () => {
               </div>
               {/* null means unplugged; any reading, 0° included, shows its number */}
               <div className={cn("text-5xl font-bold", isUnplugged ? "text-zinc-500" : "text-orange-500 [text-shadow:0_0_20px_rgba(249,115,22,0.6)]")}>
-                {probe.temperature === null ? '--' : Math.round(probe.temperature)}°
+                {formatReading(probe.temperature, displayUnit)}°
               </div>
               <div className="text-zinc-500 text-lg mt-1">
-                {formatTemp(probe.target)}°
+                {formatTarget(probe.target, displayUnit)}°
               </div>
             </button>
           );
@@ -471,7 +484,7 @@ export const SmokerDashboard: React.FC = () => {
                 tickLine={false}
                 allowDecimals={false}
                 tickFormatter={(value) => `${value}°`}
-                domain={unit === 'C' ? [10, 175] : [50, 350]}
+                domain={displayUnit === 'C' ? [10, 175] : [50, 350]}
               />              
               <Tooltip
                 contentStyle={{
@@ -479,7 +492,7 @@ export const SmokerDashboard: React.FC = () => {
                   borderColor: '#27272a',
                   color: '#fff',
                 }}
-                formatter={(value, name) => [`${Math.round(Number(value))}°${unit}`, name]}
+                formatter={(value, name) => [`${Math.round(Number(value))}°${displayUnit}`, name]}
                 labelFormatter={(label) => {
                   return new Date(label).toLocaleTimeString([], { 
                     hour: '2-digit', 
