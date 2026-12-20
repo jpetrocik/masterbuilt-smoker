@@ -2,7 +2,7 @@
 import { telemetryEmitter } from '../utils/eventEmitter';
 import { SmokerTelemetryData, CookHistoryRow } from '../types';
 import { getHistoricalData } from '../database/database';
-import { getStallNotificationLock } from '../state/smokerState';
+import { clearStallNotificationLocks, getStallNotificationLock } from '../state/smokerState';
 
 // Stall detection configuration constants
 const STALL_SMOKER_TARGET_MIN_F = 170;
@@ -21,6 +21,14 @@ export function initStallDetectionService(): void {
   // Capture current telemetry data on every event
   telemetryEmitter.on('telemetry', (data: SmokerTelemetryData) => {
     latestTelemetryData.set(data.smokerId, data);
+
+    // A target of 0 means the cook has ended: the next cook may stall again. Checked on every
+    // message, not in the 5-minute check, so a quick off/on cycle or an unplugged probe can't miss it.
+    // Probe unplugs, target changes and the brisket rest (150 °F) keep the lock, so one cook
+    // notifies once.
+    if (data.smokerTarget <= 0) {
+      clearStallNotificationLocks(data.smokerId);
+    }
   });
 
   // Run stall detection every 5 minutes for all active smokers
