@@ -109,7 +109,7 @@
 
 ### Item 7 (`CTRL-1`) — [HIGH] Pre-fab check: Keyboard resistor ladder (`J2` → `GPIO36`) vs. ESP32 `ADC1` `2.45 V` ceiling
 - **Status:** `DONE`
-- **Location:** `boards/controller/Controller.kicad_sch` (`J2`, `C12`, `R21`, `U3` Pin 4 `SENSOR_VP`), `firmware/TODO.md`
+- **Location:** `boards/controller/Controller.kicad_sch` (`J2`, `C12`, `R21`, `U3` Pin 4 `SENSOR_VP`), firmware issue #11
 - **Finding:**
   - `J2` (`KEYBOARD`) feeds `GPIO36` (`ADC1_CH0`, input-only — Wi-Fi safe).
   - Per Espressif `ESP32-WROOM-32UE` Datasheet Table 11, `ADC1` at `11 dB` attenuation has an effective linear measurement range of **`150–2450 mV`** and saturates (`4095`) near `~2.8–3.1 V`.
