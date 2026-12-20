@@ -1,7 +1,7 @@
 # Firmware notes
 
 Design notes for the firmware: hardware facts and the reasoning behind values in `src/config.h`.
-Open work lives in `TODO.md`.
+Open work is tracked in GitHub issues.
 
 ## Versions
 
