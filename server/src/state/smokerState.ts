@@ -135,7 +135,10 @@ export function getStallNotificationLock(smokerId: string, probeIndex: number): 
  * Clears the stall notification locks of every probe of a smoker, so each probe can notify again.
  */
 export function clearStallNotificationLocks(smokerId: string): void {
-  getSmokerState(smokerId).stall = {};
+  const state = smokerStates.get(smokerId);
+  if (state) {
+    state.stall = {};
+  }
 }
 
 /**

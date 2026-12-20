@@ -24,7 +24,7 @@ export function initStallDetectionService(): void {
 
     // A target of 0 means the cook has ended: the next cook may stall again. Checked on every
     // message, not in the 5-minute check, so a quick off/on cycle or an unplugged probe can't miss it.
-    // Probe unplugs, target changes and the brisket rest (150 °F) keep the lock, so one cook
+    // Probe unplugs, target changes and the brisket rest keep the lock, so one cook
     // notifies once.
     if (data.smokerTarget <= 0) {
       clearStallNotificationLocks(data.smokerId);
