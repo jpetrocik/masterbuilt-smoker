@@ -1,54 +1,56 @@
 #include <Arduino.h>
 #include <PID_v1.h>
-#include <Adafruit_ADS1X15.h>
+#include <WiFi.h>
+#include <esp_task_wdt.h>
 #include "config.h"
 #include "server.h"
 #include "interface.h"
 #include "status.h"
 #include "units.h"
 #include "debug.h"
+#include "sensors.h"
+#include "heater.h"
+#include "commands.h"
+#include "resume.h"
+#include "settings.h"
+
+#ifdef MQTT_ENABLED
+#include "mqtt.h"
+#endif
 
 // Maintain Temp PID settings
 // double Kp = 150, Ki = 0.08, Kd = 20;
 
+// Calibration values; kp/ki/kd commands change them until the next reboot.
 double Kp = 200, Ki = 0.08, Kd = 10;
-
-// adc buffers
-uint16_t temp_buffer[ADC_SAMPLE_SIZE] = {0};
-uint8_t temp_index = 0;
-uint16_t probe1_buffer[ADC_SAMPLE_SIZE] = {0};
-uint8_t probe1_index = 0;
-uint16_t probe2_buffer[ADC_SAMPLE_SIZE] = {0};
-uint8_t probe2_index = 0;
-uint16_t probe3_buffer[ADC_SAMPLE_SIZE] = {0};
-uint8_t probe3_index = 0;
-uint16_t probe4_buffer[ADC_SAMPLE_SIZE] = {0};
-uint8_t probe4_index = 0;
 
 // main loop variables
 unsigned long now;
-bool abortError = false;
-int16_t reading;
-uint32_t voltage;
-uint32_t resistance;
 status_state currentSmokerState;
-long lastProbeRead;
+unsigned long lastSensorRead;
+AbortState pendingAbort; // set to trigger an abort
+unsigned long fullPowerSince; // last time the heater was not at full power below the target
+
+// Records an abort for loop() to carry out (endCook(), then the status).
+void requestAbort(const char *reason)
+{
+  pendingAbort.active = true;
+  pendingAbort.reason = reason;
+}
 
 // PID variables
 double timeOn;
 unsigned long windowStartTime;
 PID heatControlPid(&currentSmokerState.temperature, &timeOn, &currentSmokerState.targetTemperature, Kp, Ki, Kd, DIRECT);
 
-Adafruit_ADS1115 ads1;
-Adafruit_ADS1115 ads2;
-
-char debugBuffer[100];
-uint32_t resistance1;
-uint32_t resistance2;
-u_int32_t resistance3;
-
 void computePID()
 {
+  // Start the PID from the current (valid) reading; it is off while not heating
+  if (heatControlPid.GetMode() == MANUAL)
+  {
+    heatControlPid.SetMode(AUTOMATIC);
+  }
+
   heatControlPid.Compute();
   currentSmokerState.dutyCycle = timeOn / (double)PID_WINDOW_SIZE;
 
@@ -59,212 +61,350 @@ void computePID()
   if (now - windowStartTime > PID_WINDOW_SIZE)
     windowStartTime += PID_WINDOW_SIZE;
 
-  if (timeOn > now - windowStartTime)
+  heater_drive(timeOn > now - windowStartTime);
+}
+
+void stopHeating()
+{
+  heatControlPid.SetMode(MANUAL);
+  heater_off();
+  timeOn = 0;
+  currentSmokerState.dutyCycle = 0;
+}
+
+// Ends the cook. Used by targetTemp=0, the cook timer running out (including
+// cookTime=0) and an abort. Probe targets are kept.
+void endCook()
+{
+  currentSmokerState.targetTemperature = 0;
+  currentSmokerState.cannotReachTarget = false;
+  stopHeating();
+  currentSmokerState.cookStarted = false;
+  currentSmokerState.timerSet = false;
+  resume_clear();
+}
+
+void readSensors()
+{
+  sensors_read();
+
+  // Cabinet: an open or failed cabinet sensor or reference is a fault.
+  // INPUT_STARTING is not: it ends within SENSOR_ERROR_LIMIT samples, as OK, OPEN or ERROR.
+  // OPEN and ERROR both need SENSOR_ERROR_LIMIT bad samples in a row, so a brief
+  // connector dropout does not abort.
+  InputState cabinet = sensors_state(INPUT_CABINET);
+  InputState reference = sensors_state(INPUT_REFERENCE);
+  if (!currentSmokerState.abort.active)
   {
-    digitalWrite(HEAT_PIN, HIGH);
-    digitalWrite(LED_PIN, HIGH);
+    // The reference first: a bad +3V3 also leaves the cabinet unread
+    if (reference == INPUT_ERROR)
+    {
+      Serial.println("+3V3 reference fault, aborting!");
+      requestAbort("reference");
+    }
+    else if (cabinet == INPUT_OPEN || cabinet == INPUT_ERROR)
+    {
+      Serial.printf("Cabinet sensor fault (state %d), aborting!\n", cabinet);
+      requestAbort("cabinetSensor");
+    }
+  }
+
+  // Cabinet: NO_TEMPERATURE while there is no reading, like a probe
+  double celsius = 0;
+  if (!sensors_temperature(INPUT_CABINET, celsius))
+  {
+    currentSmokerState.temperature = NO_TEMPERATURE;
   }
   else
   {
-    digitalWrite(HEAT_PIN, LOW);
-    digitalWrite(LED_PIN, LOW);
+    // EMA on the temperature, seeded from the first reading
+    if (currentSmokerState.temperature == NO_TEMPERATURE)
+    {
+      currentSmokerState.temperature = celsius;
+    }
+    else
+    {
+      currentSmokerState.temperature += ADC_EMA_ALPHA * (celsius - currentSmokerState.temperature);
+    }
+    if (currentSmokerState.temperature > ABORT_TEMP && !currentSmokerState.abort.active)
+    {
+      Serial.println("Temperature too high, aborting!");
+      requestAbort("overTemperature");
+    }
+  }
+
+  // Probes: a probe whose input is not OK is unplugged (NO_TEMPERATURE).
+  for (int i = 0; i < PROBE_COUNT; i++)
+  {
+    double probeCelsius = 0;
+    if (!sensors_temperature((InputIndex)(INPUT_PROBE1 + i), probeCelsius))
+    {
+      currentSmokerState.probe[i] = NO_TEMPERATURE;
+    }
+    // EMA on the temperature, seeded from the first reading after the probe was unplugged
+    else if (currentSmokerState.probe[i] == NO_TEMPERATURE)
+    {
+      currentSmokerState.probe[i] = probeCelsius;
+    }
+    else
+    {
+      currentSmokerState.probe[i] += ADC_EMA_ALPHA * (probeCelsius - currentSmokerState.probe[i]);
+    }
+    currentSmokerState.alarmProbe[i] = currentSmokerState.probe[i] > NO_TEMPERATURE &&
+                                       currentSmokerState.targetProbe[i] > 0 &&
+                                       currentSmokerState.probe[i] > currentSmokerState.targetProbe[i];
   }
 }
 
-uint32_t readADC_Avg(uint16_t sample, uint16_t adc_buffer[], uint8_t *adc_index_ptr)
+// Can't-reach-target warning (SPEC §3): the heater at full power with the cabinet
+// below the target, without a break, for CANNOT_REACH_TARGET_MS. Not an abort: the
+// cook continues. It clears when the cabinet reaches the target, the target
+// changes (setTargetTemperature()) or the cook ends (endCook()).
+void checkCannotReachTarget()
 {
-  int i = 0;
-  uint32_t sum = 0;
-  uint8_t adc_index = *adc_index_ptr;
+  bool belowTarget = currentSmokerState.temperature > NO_TEMPERATURE &&
+                     currentSmokerState.temperature < currentSmokerState.targetTemperature;
 
-  adc_buffer[adc_index++] = sample;
-  if (adc_index == ADC_SAMPLE_SIZE)
+  if (currentSmokerState.targetTemperature > 0 && belowTarget &&
+      currentSmokerState.dutyCycle >= CANNOT_REACH_TARGET_DUTY)
   {
-    adc_index = 0;
-  }
-  for (i = 0; i < ADC_SAMPLE_SIZE; i++)
-  {
-    sum += adc_buffer[i];
-  }
-
-  *adc_index_ptr = adc_index;
-
-  return sum / ADC_SAMPLE_SIZE;
-}
-
-float calculate_Temperature_SH_Value(uint32_t res)
-{
-  float logRes = log(res); // Pre-Calcul for Log(R2)
-  float temp = (1.0 / (TEMP_A + TEMP_B * logRes + TEMP_C * logRes * logRes * logRes));
-  return temp - 273.15; // convert Kelvin to *C
-}
-
-float calculate_Probe_SH_Value(uint32_t res)
-{
-  float logRes = log(res); // Pre-Calcul for Log(R2)
-  float temp = (1.0 / (PROBE_A + PROBE_B * logRes + PROBE_C * logRes * logRes * logRes));
-  return temp - 273.15; // convert Kelvin to *C
-}
-
-float calculate_Temperature_B_Value(uint32_t res, float b)
-{
-  // B value calculation
-  float bVale = res / 100000.0; // (R/Ro)
-  bVale = log(bVale);           // ln(R/Ro)
-  bVale /= b;                   // 1/B * ln(R/Ro)
-  bVale += 1.0 / (25 + 273.15); // + (1/To)
-  bVale = 1.0 / bVale;          // Invert
-  bVale -= 273.15;
-
-  return bVale;
-}
-
-double readTemperature(Adafruit_ADS1115 *ads, int input, uint16_t series_resistor, uint16_t adc_buffer[], uint8_t *adc_index_ptr)
-{
-  int adsDeviceNumber = ads == &ads1 ? ADS1 : ADS2;
-
-  reading = ads->readADC_SingleEnded(input);
-
-  voltage = reading * 125000ul / 1000000;
-
-  // TODO Handle missing probe
-  if (voltage == 0)
-  {
-    return 0.0; // avoid division by zero
+    if (!currentSmokerState.cannotReachTarget && now - fullPowerSince >= CANNOT_REACH_TARGET_MS)
+    {
+      currentSmokerState.cannotReachTarget = true;
+      Serial.println("Can't reach the target: full power for 30 minutes");
+    }
+    return;
   }
 
-  voltage = readADC_Avg(voltage, adc_buffer, adc_index_ptr);
-
-  // Voltage is 3.3V, extra zeros are for additional precision during int math
-  resistance = (series_resistor * (33000000 / voltage - 10000)) / 10000;
-
-  double temperature = 0;
-  if (adsDeviceNumber == ADS1)
+  fullPowerSince = now;
+  if (currentSmokerState.temperature >= currentSmokerState.targetTemperature)
   {
-#ifdef B_MODEL
-    temperature = calculate_Temperature_B_Value(resistance, PROBE_BETA);
-#else
-    temperature = calculate_Probe_SH_Value(resistance);
+    currentSmokerState.cannotReachTarget = false;
+  }
+}
+
+// D1 (blue), highest priority first: abort 4 Hz; no Wi-Fi a short flash every
+// 2 s; Wi-Fi without MQTT 1 Hz; on when Wi-Fi and MQTT are connected.
+void updateStatusLed()
+{
+  bool on;
+  if (currentSmokerState.abort.active)
+  {
+    on = (now / 125) % 2;
+  }
+  else if (!ws_wifiConnected())
+  {
+    on = (now % 2000) < 100;
+  }
+#ifdef MQTT_ENABLED
+  else if (!mqtt_isConnected())
+  {
+    on = (now / 500) % 2;
+  }
 #endif
-  }
   else
   {
-#ifdef B_MODEL
-    temperature = calculate_Temperature_B_Value(resistance, TEMP_BETA);
-#else
-    temperature = calculate_Temperature_SH_Value(resistance);
-#endif
+    on = true;
   }
-
-#ifdef DEBUG_PROBE
-  debug_sendProbeDebug(adsDeviceNumber, input, resistance, voltage, temperature);
-#endif
-
-  return temperature;
+  digitalWrite(LED_PIN, on ? HIGH : LOW);
 }
 
-void handleCommandEvent(char *data)
+// True with the number when text is a whole integer and nothing else.
+bool parseWholeNumber(const char *text, long &number)
 {
+  char *end;
+  number = strtol(text, &end, 10);
+  return end != text && *end == '\0';
+}
 
-  Serial.print("Recieved: ");
-  Serial.println(data);
+// True with the number when text is a finite decimal number and nothing else.
+bool parseDecimal(const char *text, double &number)
+{
+  char *end;
+  number = strtod(text, &end);
+  return end != text && *end == '\0' && isfinite(number);
+}
 
-  if (strncmp(data, "setTemp=", 8) == 0)
+// True when a temperature in the display unit lies in minCelsius..maxCelsius,
+// compared in whole display degrees (75 F is 23.89 C, below MIN_TEMP's 23.9).
+bool inLocalRange(long localTemperature, double minCelsius, double maxCelsius)
+{
+  return localTemperature >= units_toLocalTemperature(minCelsius) &&
+         localTemperature <= units_toLocalTemperature(maxCelsius);
+}
+
+// targetTemp: the cabinet target in the display unit; 0 or anything that isn't
+// a whole integer ends the cook, to fail safe; out of range is ignored.
+void setTargetTemperature(const char *value)
+{
+  long requestedTemp;
+  if (!parseWholeNumber(value, requestedTemp) || requestedTemp == 0)
   {
+    endCook();
+    return;
+  }
 
-    double newRequestedTargetTemp = units_fromLocalTemperature(atoi(&data[8]));
-    if (newRequestedTargetTemp < MIN_TEMP || newRequestedTargetTemp > MAX_TEMP)
+  if (currentSmokerState.abort.active)
+  {
+    Serial.println("Aborted: unplug the smoker to clear");
+    return;
+  }
+
+  if (!inLocalRange(requestedTemp, MIN_TEMP, MAX_TEMP))
+  {
+    return;
+  }
+
+  double newTargetTemp = units_fromLocalTemperature(requestedTemp);
+
+  // Starting from off starts the cook time
+  if (currentSmokerState.targetTemperature == 0.0)
+  {
+    currentSmokerState.cookStarted = true;
+    currentSmokerState.cookStartTime = millis();
+  }
+  // A new target restarts the can't-reach-target wait
+  if (newTargetTemp != currentSmokerState.targetTemperature)
+  {
+    currentSmokerState.cannotReachTarget = false;
+    fullPowerSince = now; // commands run in loop(), after now is set
+  }
+  currentSmokerState.targetTemperature = newTargetTemp;
+}
+
+// cookTime: whole minutes from now; 0 ends the cook at once (unchanged
+// behaviour), negative counts as 0, anything else is ignored.
+void setCookTime(const char *value)
+{
+  long minutes;
+  if (!parseWholeNumber(value, minutes))
+  {
+    return;
+  }
+  if (minutes < 0)
+  {
+    minutes = 0;
+  }
+  currentSmokerState.timerSet = true;
+  currentSmokerState.timerStart = millis();
+  currentSmokerState.timerDuration = (unsigned long)minutes * 60000UL;
+}
+
+// probeNTarget: in the display unit, MIN_PROBE_TARGET..MAX_PROBE_TARGET; 0
+// clears it; anything else is ignored.
+void setProbeTarget(int probe, const char *value)
+{
+  long requestedTemp;
+  if (!parseWholeNumber(value, requestedTemp))
+  {
+    return;
+  }
+  if (requestedTemp == 0)
+  {
+    currentSmokerState.targetProbe[probe] = 0;
+  }
+  else if (inLocalRange(requestedTemp, MIN_PROBE_TARGET, MAX_PROBE_TARGET))
+  {
+    currentSmokerState.targetProbe[probe] = units_fromLocalTemperature(requestedTemp);
+  }
+}
+
+// probeNLabel: truncated to PROBE_LABEL_LENGTH bytes, on a UTF-8 character
+// boundary, and saved in NVS.
+void setProbeLabel(int probe, const char *value)
+{
+  char *label = currentSmokerState.probeLabel[probe];
+  size_t length = strlen(value);
+  if (length > PROBE_LABEL_LENGTH)
+  {
+    length = PROBE_LABEL_LENGTH;
+    while (length > 0 && (value[length] & 0xC0) == 0x80)
     {
-      return;
+      length--; // value[length] continues a UTF-8 character: cut before that character
     }
+  }
+  memcpy(label, value, length);
+  label[length] = '\0';
 
-    /**
-     * When setting the temp to 0, stop cook timer and cancel scheduled shutdown.
-     * When setting to temp from 0 to non-zero, start timer
-     * When setting the temp from non-zero to non-zero, do nothing
-     */
-    if (newRequestedTargetTemp == 0.0)
-    {
-      currentSmokerState.cookStartTime = 0;
-      currentSmokerState.cookEndTime = 0;
-    }
-    else if (currentSmokerState.targetTemperature == 0.0)
-    {
-      currentSmokerState.cookStartTime = millis();
-    }
-    currentSmokerState.targetTemperature = newRequestedTargetTemp;
-    heatControlPid.SetMode(AUTOMATIC);
-  }
-  else if (strncmp(data, "setKp=", 6) == 0)
-  {
-    Kp = atof(&data[6]);
-#ifdef DEBUG_PROBE
-    debug_sendPidSettings(Kp, Ki, Kd);
-#endif
-    heatControlPid.SetTunings(Kp, Ki, Kd);
-  }
-  else if (strncmp(data, "setKd=", 6) == 0)
-  {
-    Kd = atof(&data[6]);
-#ifdef DEBUG_PROBE
-    debug_sendPidSettings(Kp, Ki, Kd);
-#endif
-    heatControlPid.SetTunings(Kp, Ki, Kd);
-  }
-  else if (strncmp(data, "setKi=", 6) == 0)
-  {
-    Ki = atof(&data[6]);
-#ifdef DEBUG_PROBE
-    debug_sendPidSettings(Kp, Ki, Kd);
-#endif
-    heatControlPid.SetTunings(Kp, Ki, Kd);
-  }
-  else if (strncmp(data, "setCookTime=", 12) == 0)
-  {
-    currentSmokerState.cookEndTime = millis() + (atoi(&data[12]) * 60000l);
-  }
-  else if (strncmp(data, "setProbe1Target=", 16) == 0)
-  {
-    currentSmokerState.targetProbe1 = units_fromLocalTemperature(atoi(&data[16]));
-  }
-  else if (strncmp(data, "setProbe2Target=", 16) == 0)
-  {
-    currentSmokerState.targetProbe2 = units_fromLocalTemperature(atoi(&data[16]));
-  }
-  else if (strncmp(data, "setProbe3Target=", 16) == 0)
-  {
-    currentSmokerState.targetProbe3 = units_fromLocalTemperature(atoi(&data[16]));
-  }
-  else if (strncmp(data, "setProbe4Target=", 16) == 0)
-  {
-    currentSmokerState.targetProbe4 = units_fromLocalTemperature(atoi(&data[16]));
-  }
+  settings_saveProbeLabel(probe, label);
 #ifdef LCD_SUPPORTED
-  else if (strncmp(data, "lcdUpdate", 9) == 0)
+  lcd_setProbeLabel(probe, label);
+#endif
+}
+
+// kp, ki, kd: decimal, not negative; anything else is ignored.
+void setTuning(double &gain, const char *value)
+{
+  double requestedGain;
+  if (!parseDecimal(value, requestedGain) || requestedGain < 0)
   {
-    lcd_updateSmokerState();
+    return;
   }
-  else if (strncmp(data, "setProbe1Label=", 15) == 0)
+  gain = requestedGain;
+#ifdef DEBUG_PROBE
+  debug_sendPidSettings(Kp, Ki, Kd);
+#endif
+  heatControlPid.SetTunings(Kp, Ki, Kd);
+}
+
+// Runs a command from MQTT (set/<key> or the legacy command topic) or the
+// WebSocket. Only these keys are accepted.
+void handleCommand(const Command &command)
+{
+  const char *key = command.key;
+  const char *value = command.value;
+
+  Serial.printf("Received: %s=%s\n", key, value);
+
+  // probeNTarget, probeNLabel: N is 1..PROBE_COUNT
+  int probe = -1;
+  if (strncmp(key, "probe", 5) == 0 && key[5] >= '1' && key[5] < '1' + PROBE_COUNT)
   {
-    lcd_setProbeLabel(PROBE1, &data[15]);
+    probe = key[5] - '1';
   }
-  else if (strncmp(data, "setProbe2Label=", 15) == 0)
+
+  if (strcmp(key, "targetTemp") == 0)
   {
-    lcd_setProbeLabel(PROBE2, &data[15]);
+    setTargetTemperature(value);
   }
-  else if (strncmp(data, "setProbe3Label=", 15) == 0)
+  else if (strcmp(key, "cookTime") == 0)
   {
-    lcd_setProbeLabel(PROBE3, &data[15]);
+    setCookTime(value);
   }
-  else if (strncmp(data, "setProbe4Label=", 15) == 0)
+  else if (probe >= 0 && strcmp(&key[6], "Target") == 0)
   {
-    lcd_setProbeLabel(PROBE4, &data[15]);
+    setProbeTarget(probe, value);
   }
-  else if (strncmp(data, "wifiConnected", 13) == 0)
+  else if (probe >= 0 && strcmp(&key[6], "Label") == 0)
+  {
+    setProbeLabel(probe, value);
+  }
+  else if (strcmp(key, "kp") == 0)
+  {
+    setTuning(Kp, value);
+  }
+  else if (strcmp(key, "ki") == 0)
+  {
+    setTuning(Ki, value);
+  }
+  else if (strcmp(key, "kd") == 0)
+  {
+    setTuning(Kd, value);
+  }
+  else
+  {
+    Serial.println("Unknown command");
+  }
+}
+
+void handleWifiState(bool connected)
+{
+#ifdef LCD_SUPPORTED
+  if (connected)
   {
     lcd_wifiConnected();
   }
-  else if (strncmp(data, "wifiDisconnected", 16) == 0)
+  else
   {
     lcd_wifiDisconnected();
   }
@@ -273,41 +413,44 @@ void handleCommandEvent(char *data)
 
 void setup(void)
 {
+  // Drive the heater and LED pins low before anything else (review B5)
+  heater_init();
+  digitalWrite(LED_PIN, LOW);
+  pinMode(LED_PIN, OUTPUT);
+
   Serial.begin(115200);
 
-  status_init();
+  // Reboot if loop() stalls (review S1); R17 holds the heater off through the reset
+  esp_task_wdt_init(WATCHDOG_TIMEOUT_S, true);
+  esp_task_wdt_add(NULL);
+
+  commands_init();
+
+  currentSmokerState.bootReason = resume_bootReasonName();
+  Serial.print("Boot reason: ");
+  Serial.println(currentSmokerState.bootReason);
 
   windowStartTime = millis();
-
   heatControlPid.SetOutputLimits(0, PID_WINDOW_SIZE);
-  heatControlPid.SetMode(AUTOMATIC);
 
-  ws_init(&currentSmokerState, handleCommandEvent);
-
-  pinMode(HEAT_PIN, OUTPUT);
-  digitalWrite(HEAT_PIN, LOW);
-  pinMode(LED_PIN, OUTPUT);
-  digitalWrite(LED_PIN, LOW);
-
-  if (!ads1.begin())
+  // A smoker that cannot read its sensors cannot regulate, and nothing is
+  // cooking yet, so a failed ADC start (after its retry) aborts.
+  if (!sensors_init())
   {
-    Serial.println("Failed to initialize ADS1.");
-    abortError = true;
+    Serial.println("Sensor ADC failed to start, aborting!");
+    requestAbort("adc");
   }
   else
   {
-    ads1.setGain(GAIN_ONE); // Sets ADS1 range to +/- 4.096V
+    currentSmokerState.resumed = resume_restore(&currentSmokerState, millis());
   }
 
-  if (!ads2.begin(0x49))
+  for (int i = 0; i < PROBE_COUNT; i++)
   {
-    Serial.println("Failed to initialize ADS2.");
-    abortError = true;
+    settings_loadProbeLabel(i, currentSmokerState.probeLabel[i]);
   }
-  else
-  {
-    ads2.setGain(GAIN_ONE); // Sets ADS2 range to +/- 4.096V
-  }
+
+  ws_init(&currentSmokerState, handleWifiState);
 
 #ifdef LCD_SUPPORTED
   lcd_init(&currentSmokerState);
@@ -316,60 +459,63 @@ void setup(void)
 
 void loop(void)
 {
+  esp_task_wdt_reset();
+
   now = millis();
 
 #ifdef LCD_SUPPORTED
   lcd_loop(now);
 #endif // LCD_SUPPORTED
 
-  if (abortError)
+  Command command;
+  while (commands_dequeue(&command))
   {
-    digitalWrite(HEAT_PIN, LOW);
-    digitalWrite(LED_PIN, LOW);
-
-    return;
+    handleCommand(command);
   }
 
-  if (currentSmokerState.temperature > ABORT_TEMP)
+  // Sensors are still read once aborted, so the LCD and the app show the
+  // cabinet cooling and the probes (the heater stays off).
+  if (now - lastSensorRead >= SENSOR_READ_INTERVAL_MS)
   {
-    Serial.println("Temperature too high, aborting!");
-    abortError = true;
+    readSensors();
+    checkCannotReachTarget();
+    lastSensorRead = now;
+
+    // Save the cook to RTC memory each read (500 ms) so a watchdog, crash or OTA
+    // reset can resume it (review S1). It only uses this block for its timing.
+    if (currentSmokerState.targetTemperature > 0)
+    {
+      resume_save(&currentSmokerState, now);
+    }
   }
 
-  // Checks for cook time exceeded and reset target temperature
-  if (currentSmokerState.cookEndTime > 0 && currentSmokerState.cookEndTime < now)
+  if (pendingAbort.active)
   {
-    Serial.println("Cook time exceeded, turning off heating.");
-    currentSmokerState.cookEndTime = 0;
-    currentSmokerState.targetTemperature = 0;
-    currentSmokerState.dutyCycle = 0;
-    digitalWrite(HEAT_PIN, LOW);
-    digitalWrite(LED_PIN, LOW);
-    timeOn = 0;
+    endCook();
+    currentSmokerState.abort = pendingAbort;
+    Serial.printf("Aborted: %s\n", pendingAbort.reason);
+    pendingAbort = AbortState(); // handled
+  }
+  else {
+    // Checks for cook time exceeded and turns off heating
+    if (currentSmokerState.timerSet && now - currentSmokerState.timerStart >= currentSmokerState.timerDuration)
+    {
+      Serial.println("Cook time exceeded, turning off heating.");
+      endCook();
+    }
+
+    // Heat only with a cabinet reading (none before the first OK sample, or once the input is not OK)
+    if (currentSmokerState.targetTemperature > 0 && currentSmokerState.temperature > NO_TEMPERATURE)
+    {
+      computePID();
+    }
+    else
+    {
+      stopHeating();
+    }
   }
 
-  // Reads probes every half second
-  if (now - lastProbeRead > 500)
-  {
-    currentSmokerState.temperature = readTemperature(&ads2, 1, TEMP_SERIES_RESISTOR, temp_buffer, &temp_index);
-    currentSmokerState.probe1 = readTemperature(&ads1, 0, PROBE_SERIES_RESISTOR, probe1_buffer, &probe1_index);
-    currentSmokerState.probe2 = readTemperature(&ads1, 1, PROBE_SERIES_RESISTOR, probe2_buffer, &probe2_index);
-    currentSmokerState.probe3 = readTemperature(&ads1, 2, PROBE_SERIES_RESISTOR, probe3_buffer, &probe3_index);
-    currentSmokerState.probe4 = readTemperature(&ads1, 3, PROBE_SERIES_RESISTOR, probe4_buffer, &probe4_index);
-
-    // Check alarm conditions
-    currentSmokerState.alarmProbe1 = (currentSmokerState.targetProbe1 > 0 && currentSmokerState.probe1 > currentSmokerState.targetProbe1);
-    currentSmokerState.alarmProbe2 = (currentSmokerState.targetProbe2 > 0 && currentSmokerState.probe2 > currentSmokerState.targetProbe2);
-    currentSmokerState.alarmProbe3 = (currentSmokerState.targetProbe3 > 0 && currentSmokerState.probe3 > currentSmokerState.targetProbe3);
-    currentSmokerState.alarmProbe4 = (currentSmokerState.targetProbe4 > 0 && currentSmokerState.probe4 > currentSmokerState.targetProbe4);
-
-    lastProbeRead = now;
-  }
-
-  if (currentSmokerState.targetTemperature > MIN_TEMP)
-  {
-    computePID();
-  }
+  updateStatusLed();
 
   ws_loop(now);
 }
