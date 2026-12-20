@@ -63,6 +63,7 @@ const setTopic = `${setTopicPrefix}+`;
 
 const AMBIENT = MIN_TEMP;
 const TEMPERATURE_STEP = 0.5; // °C per increment, about 1 °F
+const DUTY_PER_DEGREE_C = 0.09; // duty cycle per °C below target, 0.05 per °F
 
 // Simulator state. Temperatures are in °C.
 const state = {
@@ -153,9 +154,10 @@ function parseWholeNumber(text) {
   return /^[+-]?\d+$/.test(text) ? parseInt(text, 10) : null;
 }
 
-// A number with at most 1 decimal digit and nothing else, or null, like the firmware's parser
+// A number with at most 1 decimal digit and nothing else, or null, like the firmware's parser.
+// "-0" becomes 0.
 function parseTemperature(text) {
-  return /^[+-]?\d+(\.\d)?$/.test(text) ? Number(text) : null;
+  return /^[+-]?\d+(\.\d)?$/.test(text) ? Number(text) || 0 : null;
 }
 
 // A finite decimal number and nothing else, or null
@@ -318,7 +320,7 @@ function simulate() {
     // target, the heater runs flat out
     const atCeilingBelowTarget = state.temperature >= ceiling && ceiling < state.targetTemperature;
     const tempDiff = state.targetTemperature - state.temperature;
-    state.dutyCycle = atCeilingBelowTarget ? 1 : Math.max(0, Math.min(1, 0.5 + tempDiff * 0.09));
+    state.dutyCycle = atCeilingBelowTarget ? 1 : Math.max(0, Math.min(1, 0.5 + tempDiff * DUTY_PER_DEGREE_C));
 
     // Probes rise slowly toward their target, never past the cabinet
     for (const probe of state.probes) {
