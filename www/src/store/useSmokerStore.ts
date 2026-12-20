@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import { type TelemetryData } from '../lib/api';
+import { type ProbePredictions, type TelemetryData } from '../lib/api';
 
 export type { TelemetryData };
 
@@ -45,6 +45,7 @@ interface SmokerState {
   probe3: ProbeState;
   probe4: ProbeState;
   cannotReachTarget: boolean;
+  probePredictions: ProbePredictions | null; // null until the server sends them, and while offline
   historicalData: TelemetryData[];
   nextThreshold: number; // Timestamp for the next 1-minute threshold during downsampling
   isConnecting: boolean;
@@ -54,6 +55,7 @@ interface SmokerState {
   setProbeTarget: (probeNumber: ProbeNumber, target: number) => void;
   setCookTimer: (totalSeconds: number) => void;
   setIsOnline: (status: boolean) => void;
+  setProbePredictions: (predictions: ProbePredictions | null) => void;
   setIsConnecting: (status: boolean) => void;
   _updateSmokerStateWithTelemetry: (data: TelemetryData) => void;
 }
@@ -71,6 +73,7 @@ export const useSmokerStore = create<SmokerState>((set, get) => ({
   probe3: initialProbe(3),
   probe4: initialProbe(4),
   cannotReachTarget: false,
+  probePredictions: null,
   historicalData: [],
   nextThreshold: 0,
   isConnecting: true,
@@ -155,6 +158,8 @@ export const useSmokerStore = create<SmokerState>((set, get) => ({
   setIsOnline(status: boolean) {
     set({ isOnline: status });
   },
+
+  setProbePredictions: (predictions: ProbePredictions | null) => set({ probePredictions: predictions }),
 
   setSmokerTarget: (target: number) => set({ smokerTarget: target }),
 

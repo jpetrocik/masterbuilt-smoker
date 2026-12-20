@@ -23,6 +23,14 @@ export function initNotificationService(): void {
     }
   });
 
+  // Add listener for carryover (pull soon) events
+  telemetryEmitter.on('carryoverWarning', (smokerId: string, probeIndex: number, probeTemp: number, probeTarget: number, probeLabel: string) => {
+    const tokens = getTokensForSmoker(smokerId);
+    if (tokens.length > 0) {
+      sendTemperatureNotification(tokens, 'Pull Soon (Carryover)', unit => `${probeName(probeIndex, probeLabel)} is at ${formatTemperature(probeTemp, unit)} (rising fast) — pull soon to land near ${formatTemperature(probeTarget, unit)}.`);
+    }
+  });
+
   // Add listener for generic notification events from any service
   telemetryEmitter.on('sendNotification', (smokerId: string, title: string, message: string) => {
     const tokens = getTokensForSmoker(smokerId);

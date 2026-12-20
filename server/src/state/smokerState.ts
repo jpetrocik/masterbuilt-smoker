@@ -13,6 +13,7 @@ interface SmokerNotificationState {
   cookTimer: NotificationLock;
   probes: { [key: number]: NotificationLock };
   stall: { [key: number]: NotificationLock };
+  carryover: { [key: number]: NotificationLock };
   status: DelayNotificationLock;
   cannotReachTarget: NotificationLock;
 }
@@ -34,6 +35,7 @@ function getSmokerState(smokerId: string): SmokerNotificationState {
       cookTimer: getDefaultLock(),
       probes: {},
       stall: {},
+      carryover: {},
       status: getDefaultLock(),
       cannotReachTarget: getDefaultLock(),
     });
@@ -138,6 +140,34 @@ export function clearStallNotificationLocks(smokerId: string): void {
   const state = smokerStates.get(smokerId);
   if (state) {
     state.stall = {};
+  }
+}
+
+/**
+ * Checks if a carryover (pull soon) notification has been sent for a probe's current target.
+ * A new lock, or a changed target, starts as not notified, so each target notifies once.
+ */
+export function getAndUpdateCarryoverNotificationLock(smokerId: string, probeIndex: number, currentProbeTarget: number): NotificationLock {
+  const state = getSmokerState(smokerId);
+  const notificationLock: NotificationLock = state.carryover[probeIndex] || { lastSeenValue: -1, notified: false };
+
+  if (currentProbeTarget !== notificationLock.lastSeenValue) {
+    notificationLock.lastSeenValue = currentProbeTarget;
+    notificationLock.notified = false;
+  }
+
+  state.carryover[probeIndex] = notificationLock;
+
+  return notificationLock;
+}
+
+/**
+ * Clears the carryover notification locks of every probe of a smoker, so each probe can notify again.
+ */
+export function clearCarryoverNotificationLocks(smokerId: string): void {
+  const state = smokerStates.get(smokerId);
+  if (state) {
+    state.carryover = {};
   }
 }
 

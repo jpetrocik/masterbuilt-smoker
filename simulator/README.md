@@ -35,7 +35,9 @@ Edit `config.json`:
   "resumeCook": null,
   "abortReason": null,
   "abortAfterSeconds": 60,
-  "cabinetSensorFaultAfterSeconds": null
+  "cabinetSensorFaultAfterSeconds": null,
+  "probeRateCPerHour": null,
+  "stall": null
 }
 ```
 
@@ -68,6 +70,11 @@ Edit `config.json`:
   shorted, and stays failed (default `null`, never). As the firmware, the last reading holds for 1.5 s
   (3 bad samples in a row), then `smokerTemperature` turns `null` and the smoker aborts with
   `"cabinetSensor"`, unless it has already aborted
+- **probeRateCPerHour**: how fast the probes warm, in °C per hour (default `null`: a 0.5 °C step
+  every 3-5 minutes, about 7.5 °C/h). Set it to 15 or more to test the carryover (pull soon) alert
+- **stall**: a meat stall (default `null`, none), for example `{ "startC": 68, "minutes": 60 }`: a
+  probe that reaches `startC` holds there for `minutes`, then warms again (the wrap). Each probe
+  stalls once. The stall ETA needs a smoker target of at least 76.7 °C
 
 Command-line overrides: `--smokerId <id>` and `--probes <0-4>`.
 

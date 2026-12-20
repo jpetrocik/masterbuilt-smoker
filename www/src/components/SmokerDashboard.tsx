@@ -13,7 +13,8 @@ import { cn } from '../lib/utils';
 import { useSmokerStore, type ProbeNumber } from '../store/useSmokerStore';
 import { useUserPreferenceStore } from '../store/useUserPreferenceStore';
 import { useTelemetryWebSocket, sendCommand } from '../lib/useTelemetryWebSocket';
-import type { Smoker, TemperatureUnit } from '../lib/api';
+import type { ProbePrediction, Smoker, TemperatureUnit } from '../lib/api';
+import { formatClockTime, formatDuration } from '../lib/cookEta';
 import { getSmokers } from '../lib/api';
 import { TargetTemperatureModal } from './TargetTemperatureModal';
 import { SmokerPickerModal } from './SmokerPickerModal';
@@ -43,6 +44,7 @@ export const SmokerDashboard: React.FC = () => {
     probe3,
     probe4,
     cannotReachTarget,
+    probePredictions,
     historicalData,
     isConnecting,
   } = useSmokerStore();
@@ -433,6 +435,7 @@ export const SmokerDashboard: React.FC = () => {
         {/* Probe Cards */}
         {probes.map(({ probeNumber, probe }) => {
           const isUnplugged = probe.temperature === null;
+          const prediction = probePredictions?.[probeNumber];
           return (
             <button
               key={probeNumber}
@@ -449,6 +452,7 @@ export const SmokerDashboard: React.FC = () => {
               <div className="text-zinc-500 text-lg mt-1">
                 {formatTarget(probe.target, displayUnit)}°
               </div>
+              {prediction && <ProbeEtaLine prediction={prediction} />}
             </button>
           );
         })}
@@ -536,6 +540,35 @@ export const SmokerDashboard: React.FC = () => {
           </ResponsiveContainer>
         </div>
       </div>
+    </div>
+  );
+};
+
+
+// The probe card's ETA line: nothing when the probe is done or has no cook to predict
+const ProbeEtaLine: React.FC<{ prediction: ProbePrediction }> = ({ prediction }) => {
+  const { phase, etaSeconds, estimatedDoneAt, stallLikely, carryoverWarning } = prediction;
+  if (phase === 'inactive' || phase === 'done') return null;
+
+  let status: React.ReactNode = null;
+  if (phase === 'estimating') {
+    status = <span className="text-zinc-500">Estimating...</span>;
+  } else if (phase === 'stalled') {
+    status = <span className="text-amber-400 font-semibold">In stall</span>;
+  } else if (phase === 'cooking' && etaSeconds !== null && estimatedDoneAt !== null) {
+    status = (
+      <span className="text-zinc-400">
+        ~{formatDuration(etaSeconds)} {stallLikely ? '(pre-stall)' : `· ${formatClockTime(estimatedDoneAt)}`}
+      </span>
+    );
+  }
+
+  return (
+    <div className="mt-1 flex flex-col items-center gap-1 text-sm">
+      {status}
+      {carryoverWarning && (
+        <span className="rounded-full bg-amber-500 px-2 py-0.5 text-xs font-semibold text-zinc-950">Pull soon</span>
+      )}
     </div>
   );
 };
