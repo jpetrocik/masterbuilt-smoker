@@ -55,6 +55,33 @@ const MAX_PROBE_TARGET = 107.2; // 225 F
 const CANNOT_REACH_TARGET_DUTY = 0.99;
 const PROBE_LABEL_LENGTH = 12; // bytes
 
+// Boot reasons and abort reasons the firmware sends (firmware/src/resume.cpp, status.h)
+const BOOT_REASONS = ['powerOn', 'software', 'crash', 'watchdog', 'brownout', 'other'];
+const RESUMING_BOOT_REASONS = ['software', 'crash', 'watchdog']; // resume_resetAllowsResume()
+const SIMULATED_ABORT_REASONS = ['overTemperature', 'reference', 'adc'];
+
+// Why this boot happened; a cook is resumed only after a software, crash or watchdog reset
+let bootReason = config.bootReason ?? 'powerOn';
+if (!BOOT_REASONS.includes(bootReason)) {
+  console.warn(`Invalid bootReason "${bootReason}", using powerOn.`);
+  bootReason = 'powerOn';
+}
+// The cook that was running before the reset: { targetTemp, cookMinutes, timerMinutes }. null: none.
+const resumeCook = parseResumeCook(config.resumeCook ?? null);
+// Abort abortAfterSeconds after start with this reason; "adc" aborts at start (a failed ADC start). null: never.
+let abortReason = config.abortReason ?? null;
+if (abortReason !== null && !SIMULATED_ABORT_REASONS.includes(abortReason)) {
+  console.warn(`Invalid abortReason "${abortReason}", no abort simulated.`);
+  abortReason = null;
+}
+let abortAfterSeconds = config.abortAfterSeconds ?? 60;
+if (!isNonNegativeNumber(abortAfterSeconds)) {
+  console.warn(`Invalid abortAfterSeconds "${abortAfterSeconds}", using 60.`);
+  abortAfterSeconds = 60;
+}
+const abortAtMs = abortReason === 'adc' ? 0 : abortAfterSeconds * 1000;
+const startTime = Date.now();
+
 // MQTT Topics
 const presenceTopic = `smoker/${smokerId}/presence`;
 const statusTopic = `smoker/${smokerId}/status`;
@@ -68,6 +95,29 @@ function toLocalTemperature(celsius) {
 }
 
 const AMBIENT = toLocalTemperature(MIN_TEMP);
+
+// A finite number, not negative
+function isNonNegativeNumber(candidate) {
+  return typeof candidate === 'number' && Number.isFinite(candidate) && candidate >= 0;
+}
+
+// The resumeCook config with its minutes normalized (not a number or negative: 0),
+// or null when it is not set or its targetTemp is not a cabinet target in range
+function parseResumeCook(configured) {
+  if (configured === null) {
+    return null;
+  }
+  if (typeof configured !== 'object' || !Number.isInteger(configured.targetTemp) ||
+      !inLocalRange(configured.targetTemp, MIN_TEMP, MAX_TEMP)) {
+    console.warn('Invalid resumeCook: needs a targetTemp in the cabinet range, cook not resumed.');
+    return null;
+  }
+  return {
+    targetTemp: configured.targetTemp,
+    cookMinutes: isNonNegativeNumber(configured.cookMinutes) ? configured.cookMinutes : 0,
+    timerMinutes: isNonNegativeNumber(configured.timerMinutes) ? configured.timerMinutes : 0
+  };
+}
 
 // Simulator state. Temperatures are in the display unit.
 const state = {
@@ -83,6 +133,8 @@ const state = {
   fullPowerSince: 0,
   smokerNextIncrementTime: 0,
   tuning: { kp: null, ki: null, kd: null },
+  abort: { active: false, reason: '' }, // clears only by restarting the simulator (power-cycling)
+  resumed: false,
   probes: []
 };
 
@@ -95,6 +147,66 @@ for (let i = 0; i < PROBE_COUNT; i++) {
     nextIncrementTime: 0
   });
 }
+
+// Ends the cook and stays aborted, like the firmware's abort handling in loop().
+// A failed +3V3 reference or ADC leaves the cabinet and the probes unread.
+function abort(reason) {
+  endCook();
+  if (reason === 'reference' || reason === 'adc') {
+    state.temperature = null;
+    for (const probe of state.probes) {
+      probe.current = null;
+    }
+  }
+  state.abort = { active: true, reason };
+  console.log(`Aborted: ${reason}`);
+}
+
+// At start, like the firmware's setup(): a failed ADC start aborts, otherwise
+// the cook before the reset is resumed when the boot reason allows it
+function boot() {
+  console.log(`Boot reason: ${bootReason}`);
+  if (abortReason === 'adc') {
+    abort('adc');
+    return;
+  }
+  if (resumeCook === null) {
+    return;
+  }
+  if (!RESUMING_BOOT_REASONS.includes(bootReason)) {
+    console.log(`Cook not resumed: boot reason ${bootReason}`);
+    return;
+  }
+  const now = Date.now();
+  state.targetTemperature = resumeCook.targetTemp;
+  // A reset takes seconds: the cabinet is still hot
+  state.temperature = maxCabinetTemp === null ? resumeCook.targetTemp : Math.min(resumeCook.targetTemp, maxCabinetTemp);
+  state.cookStarted = true;
+  state.cookStartTime = now - resumeCook.cookMinutes * 60 * 1000;
+  state.fullPowerSince = now;
+  if (resumeCook.timerMinutes > 0) {
+    state.timerSet = true;
+    state.timerStart = now;
+    state.timerDurationMs = resumeCook.timerMinutes * 60 * 1000;
+  }
+  state.resumed = true;
+  console.log(`Cook resumed after reset: target ${resumeCook.targetTemp}°${unit}`);
+}
+
+console.log('Smoker Simulator Starting...');
+console.log(`Smoker ID: ${smokerId}`);
+console.log(`MQTT Broker: ${mqttBroker}`);
+console.log(`Publish Interval: ${publishInterval}ms`);
+console.log(`Unit: ${unit}`);
+console.log(`Active Probes: ${activeProbes}`);
+console.log(`Max Cabinet Temp: ${maxCabinetTemp === null ? 'none' : `${maxCabinetTemp}°${unit}`}`);
+console.log(`Abort: ${abortReason === null ? 'none' : abortReason === 'adc' ? 'adc (at start)' : `${abortReason} after ${abortAtMs / 1000} s`}`);
+console.log(`Presence Topic: ${presenceTopic}`);
+console.log(`Status Topic: ${statusTopic}`);
+console.log(`Command Topics: ${setTopic}, ${commandTopic} (legacy)`);
+console.log('Press Ctrl+C to stop');
+
+boot();
 
 // Connect to MQTT broker
 const client = mqtt.connect(mqttBroker, {
@@ -183,6 +295,10 @@ function setTargetTemperature(value) {
   if (requestedTemp === null || requestedTemp === 0) {
     endCook();
     console.log('Smoker turned OFF');
+    return;
+  }
+  if (state.abort.active) {
+    console.log('Aborted: restart the simulator to clear');
     return;
   }
   if (!inLocalRange(requestedTemp, MIN_TEMP, MAX_TEMP)) {
@@ -289,7 +405,7 @@ function handleLegacyCommand(command) {
 // Can't-reach-target warning, as the firmware: full power below the target,
 // without a break, for cannotReachTargetMs. Cleared once the target is reached.
 function checkCannotReachTarget(now) {
-  const belowTarget = state.temperature < state.targetTemperature;
+  const belowTarget = state.temperature !== null && state.temperature < state.targetTemperature;
   if (state.targetTemperature > 0 && belowTarget && state.dutyCycle >= CANNOT_REACH_TARGET_DUTY) {
     if (!state.cannotReachTarget && now - state.fullPowerSince >= cannotReachTargetMs) {
       state.cannotReachTarget = true;
@@ -298,7 +414,7 @@ function checkCannotReachTarget(now) {
     return;
   }
   state.fullPowerSince = now;
-  if (!belowTarget) {
+  if (state.temperature !== null && !belowTarget) {
     state.cannotReachTarget = false;
   }
 }
@@ -306,6 +422,10 @@ function checkCannotReachTarget(now) {
 // Advance the simulation by one publish interval
 function simulate() {
   const now = Date.now();
+
+  if (abortReason !== null && !state.abort.active && now - startTime >= abortAtMs) {
+    abort(abortReason);
+  }
 
   if (state.timerSet && now - state.timerStart >= state.timerDurationMs) {
     console.log('Cook time exceeded, turning off heating.');
@@ -364,7 +484,7 @@ function localIpAddress() {
 function buildPayload() {
   const now = Date.now();
   const payload = {
-    smokerTemperature: Math.round(state.temperature),
+    smokerTemperature: state.temperature === null ? null : Math.round(state.temperature),
     smokerTarget: state.targetTemperature,
     cookTimer: state.timerSet ? Math.max(0, Math.round((state.timerDurationMs - (now - state.timerStart)) / 1000)) : 0,
     cookTime: state.cookStarted ? Math.round((now - state.cookStartTime) / 1000) : 0,
@@ -380,6 +500,14 @@ function buildPayload() {
     payload[`probe${probeNum}Alarm`] = probe.alarm;
     payload[`probe${probeNum}Label`] = probe.label;
   });
+
+  // abortReason only while aborted
+  payload.abort = state.abort.active;
+  if (state.abort.active) {
+    payload.abortReason = state.abort.reason;
+  }
+  payload.bootReason = bootReason;
+  payload.resumed = state.resumed;
 
   // Diagnostics
   payload.rssi = -50 - Math.floor(Math.random() * 10);
@@ -402,15 +530,3 @@ function publishTelemetry() {
     }
   });
 }
-
-console.log('Smoker Simulator Starting...');
-console.log(`Smoker ID: ${smokerId}`);
-console.log(`MQTT Broker: ${mqttBroker}`);
-console.log(`Publish Interval: ${publishInterval}ms`);
-console.log(`Unit: ${unit}`);
-console.log(`Active Probes: ${activeProbes}`);
-console.log(`Max Cabinet Temp: ${maxCabinetTemp === null ? 'none' : `${maxCabinetTemp}°${unit}`}`);
-console.log(`Presence Topic: ${presenceTopic}`);
-console.log(`Status Topic: ${statusTopic}`);
-console.log(`Command Topics: ${setTopic}, ${commandTopic} (legacy)`);
-console.log('Press Ctrl+C to stop');
