@@ -2,6 +2,7 @@
 #include <ArduinoJson.h>
 #include <WiFi.h>
 #include "units.h"
+#include "settings.h"
 
 JsonDocument status_statusJson;
 char status_jsonBuffer[1024];
@@ -69,7 +70,7 @@ char *status_stateJson(status_state *state)
     status_statusJson[key] = state->alarmProbe[i];
 
     snprintf(key, sizeof(key), "probe%dLabel", i + 1);
-    status_statusJson[key] = (const char *)state->probeLabel[i];
+    status_statusJson[key] = (const char *)settings_get().probeLabel[i];
   }
 
   // Review S1, S4 and S2a: abortReason only while aborted
