@@ -3,15 +3,13 @@ import { telemetryEmitter } from '../utils/eventEmitter';
 import { SmokerTelemetryData, CookHistoryRow } from '../types';
 import { getHistoricalData } from '../database/database';
 import { clearStallNotificationLocks, getStallNotificationLock } from '../state/smokerState';
+import { STALL_DELTA_THRESHOLD_C, STALL_PROBE_TEMP_MIN_C, STALL_SMOKER_TARGET_MIN_C } from './stallRules';
 
 // Stall detection configuration constants
-const STALL_SMOKER_TARGET_MIN_C = 76.7; // 170 °F
-const STALL_PROBE_TEMP_MIN_C = 60.0; // 140 °F
 const STALL_HISTORY_WINDOW_MS = 15 * 60 * 1000;
 const STALL_MIN_HISTORY_AGE_MS = 15 * 60 * 1000;
 const STALL_MIN_HISTORY_POINTS = 13;
 const STALL_SMA_WINDOW_MS = 2 * 60 * 1000;  // 2-minute window for each SMA snapshot
-const STALL_DELTA_THRESHOLD_C = 1.1; // 2.0 °F
 const STALL_CHECK_INTERVAL_MS = 5 * 60 * 1000;  // Run stall detection every 5 minutes for all smokers
 
 // Store current telemetry data per smokerId

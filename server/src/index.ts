@@ -15,6 +15,7 @@ import { createWebSocketServer } from './websocket/websocketServer';
 import { initNotificationService } from './notifications/notificationService';
 import { initBrisketRecipeService } from './brisket/brisketRecipeService';
 import { initStallDetectionService } from './stall/stallDetectionService';
+import { initCookPredictionService } from './prediction/cookPredictionService';
 
 // Load environment variables
 dotenv.config();
@@ -45,6 +46,9 @@ connectMqtt();
 
 // Initialize Stall Detection Service
 initStallDetectionService();
+
+// Initialize Cook Prediction Service (ETA and carryover)
+initCookPredictionService();
 
 // Initialize Notification Service
 initNotificationService();

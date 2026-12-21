@@ -53,7 +53,20 @@ export interface CookHistoryRow extends Omit<SmokerTelemetryData,
   id: number;
 }
 
+// Where a probe is in its cook, for the ETA
+export type ProbeCookPhase = 'inactive' | 'estimating' | 'cooking' | 'stalled' | 'done';
 
+export interface ProbePrediction {
+  phase: ProbeCookPhase;
+  etaSeconds: number | null; // null unless phase === 'cooking'
+  estimatedDoneAt: number | null; // Unix ms, null unless phase === 'cooking'
+  rateCPerHour: number | null; // null until the probe has 15 minutes of readings
+  stallLikely: boolean; // cooking toward a >= 85 °C target and not yet at the stall
+  carryoverWarning: boolean; // rising fast toward a < 85 °C target and within the pull-early margin
+}
+
+// One prediction per probe, keyed 1..4; sent as the WebSocket message type 'predictions'
+export type ProbePredictions = Record<1 | 2 | 3 | 4, ProbePrediction>;
 
 // Last level of the command topic smoker/<smokerId>/set/<key>
 export type SmokerSettingKey =

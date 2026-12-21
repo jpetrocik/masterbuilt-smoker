@@ -3,8 +3,9 @@ import http from 'http';
 import url from 'url';
 import { getHistoricalData } from '../database/database';
 import { telemetryEmitter } from '../utils/eventEmitter';
-import { SmokerSettingKey, SmokerTelemetryData } from '../types';
+import { ProbePredictions, SmokerSettingKey, SmokerTelemetryData } from '../types';
 import { publishSetting } from '../mqtt/mqttService';
+import { getProbePredictions } from '../prediction/cookPredictionService';
 
 // commandKey the PWA sends -> setting key of smoker/<smokerId>/set/<key>
 const SETTING_KEY_BY_COMMAND_KEY = new Map<string, SmokerSettingKey>([
@@ -104,6 +105,21 @@ export function createWebSocketServer(server: http.Server): void {
     };
     telemetryEmitter.on('presenceChange', onPresenceChange);
 
+    // Probe predictions: now, then every minute and when the smoker goes offline
+    ws.send(JSON.stringify({
+      type: 'predictions',
+      data: getProbePredictions(smokerId)
+    }));
+    const onPredictions = (changedSmokerId: string, predictions: ProbePredictions) => {
+      if (changedSmokerId === smokerId) {
+        ws.send(JSON.stringify({
+          type: 'predictions',
+          data: predictions
+        }));
+      }
+    };
+    telemetryEmitter.on('predictions', onPredictions);
+
     // Handle incoming messages (commands)
     ws.on('message', (data) => {
       try {
@@ -140,12 +156,14 @@ export function createWebSocketServer(server: http.Server): void {
       console.log(`WebSocket disconnected for smoker: ${smokerId}`);
       telemetryEmitter.off('telemetry', onTelemetry);
       telemetryEmitter.off('presenceChange', onPresenceChange);
+      telemetryEmitter.off('predictions', onPredictions);
     });
     
     ws.on('error', (err) => {
       console.error(`WebSocket error for smoker ${smokerId}:`, err);
       telemetryEmitter.off('telemetry', onTelemetry);
       telemetryEmitter.off('presenceChange', onPresenceChange);
+      telemetryEmitter.off('predictions', onPredictions);
     });
   });
 }

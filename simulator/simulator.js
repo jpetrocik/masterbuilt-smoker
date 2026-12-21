@@ -90,6 +90,14 @@ if (cabinetSensorFaultAfterSeconds !== null && !isNonNegativeNumber(cabinetSenso
 const cabinetSensorFaultStartMs = cabinetSensorFaultAfterSeconds === null ? null : cabinetSensorFaultAfterSeconds * 1000;
 const cabinetSensorFaultAtMs = cabinetSensorFaultStartMs === null ? null :
   cabinetSensorFaultStartMs + SENSOR_ERROR_LIMIT * SENSOR_READ_INTERVAL_MS;
+// Probe warming in °C per hour; null: one step every 3-5 minutes (about 7.5 °C/h)
+let probeRateCPerHour = config.probeRateCPerHour ?? null;
+if (probeRateCPerHour !== null && !(isNonNegativeNumber(probeRateCPerHour) && probeRateCPerHour > 0)) {
+  console.warn(`Invalid probeRateCPerHour "${probeRateCPerHour}", using the default warming.`);
+  probeRateCPerHour = null;
+}
+// A meat stall: { startC, minutes }. A probe that reaches startC holds there for minutes, then warms again. null: none.
+const stall = parseStall(config.stall ?? null);
 const startTime = Date.now();
 
 // MQTT Topics
@@ -128,6 +136,27 @@ function parseResumeCook(configured) {
   };
 }
 
+// The stall config, or null when it is not set or not a startC and minutes, both positive numbers
+function parseStall(configured) {
+  if (configured === null) {
+    return null;
+  }
+  if (typeof configured !== 'object' || !isNonNegativeNumber(configured.startC) || !isNonNegativeNumber(configured.minutes) ||
+      configured.startC === 0 || configured.minutes === 0) {
+    console.warn('Invalid stall: needs a startC and minutes, both positive numbers. No stall simulated.');
+    return null;
+  }
+  return { startC: configured.startC, minutes: configured.minutes };
+}
+
+// Milliseconds until a probe's next warming step
+function probeStepIntervalMs() {
+  if (probeRateCPerHour !== null) {
+    return TEMPERATURE_STEP / probeRateCPerHour * 60 * 60 * 1000;
+  }
+  return (Math.floor(Math.random() * 3) + 3) * 60 * 1000; // 3-5 minutes
+}
+
 // Simulator state. Temperatures are in °C.
 const state = {
   temperature: AMBIENT,
@@ -151,7 +180,8 @@ for (let i = 0; i < PROBE_COUNT; i++) {
     target: 0,
     alarm: false,
     label: `Probe ${i + 1}`,
-    nextIncrementTime: 0
+    nextIncrementTime: 0,
+    stallEndsAt: 0 // 0: the stall hasn't started
   });
 }
 
@@ -207,6 +237,8 @@ console.log(`Active Probes: ${activeProbes}`);
 console.log(`Max Cabinet Temp: ${maxCabinetTemp === null ? 'none' : `${maxCabinetTemp}°C`}`);
 console.log(`Abort: ${abortReason === null ? 'none' : abortReason === 'adc' ? 'adc (at start)' : `${abortReason} after ${abortAtMs / 1000} s`}`);
 console.log(`Cabinet Sensor Fault: ${cabinetSensorFaultAfterSeconds === null ? 'none' : `after ${cabinetSensorFaultAfterSeconds} s`}`);
+console.log(`Probe Warming: ${probeRateCPerHour === null ? 'default (about 7.5°C/h)' : `${probeRateCPerHour}°C/h`}`);
+console.log(`Stall: ${stall === null ? 'none' : `${stall.minutes} min at ${stall.startC}°C`}`);
 console.log(`Presence Topic: ${presenceTopic}`);
 console.log(`Status Topic: ${statusTopic}`);
 console.log(`Command Topics: ${setTopic}, ${commandTopic} (legacy)`);
@@ -459,9 +491,15 @@ function simulate() {
       if (probe.current === null) {
         continue;
       }
-      if (probe.current < state.temperature && probe.current < probe.target && now >= probe.nextIncrementTime) {
+      // The stall starts once, when the probe first reaches stall.startC
+      if (stall !== null && probe.stallEndsAt === 0 && probe.current >= stall.startC) {
+        probe.stallEndsAt = now + stall.minutes * 60 * 1000;
+        console.log(`Probe stalled at ${probe.current}°C for ${stall.minutes} minutes`);
+      }
+      const stalled = probe.stallEndsAt > now;
+      if (!stalled && probe.current < state.temperature && probe.current < probe.target && now >= probe.nextIncrementTime) {
         probe.current = Math.min(probe.target, state.temperature, probe.current + TEMPERATURE_STEP);
-        probe.nextIncrementTime = now + (Math.floor(Math.random() * 3) + 3) * 60 * 1000; // 3-5 minutes
+        probe.nextIncrementTime = now + probeStepIntervalMs();
       } else if (probe.current > state.temperature) {
         probe.current = state.temperature;
       }

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import type { TelemetryData, WebSocketMessage } from './api';
+import type { ProbePredictions, TelemetryData, WebSocketMessage } from './api';
 import { useSmokerStore } from '../store/useSmokerStore';
 
 const socketConnection: { ws: WebSocket | null; lastTelemetryTimestamp: number | null } = {
@@ -66,7 +66,12 @@ export function useTelemetryWebSocket(
           const presenceData = message.data as { smokerId: string; status: 'online' | 'offline' };
           if (presenceData.smokerId === smokerId) {
             setIsOnline(presenceData.status === 'online');
+            if (presenceData.status === 'offline') {
+              useSmokerStore.getState().setProbePredictions(null);
+            }
           }
+        } else if (message.type === 'predictions' && !Array.isArray(message.data)) {
+          useSmokerStore.getState().setProbePredictions(message.data as ProbePredictions);
         }
       } catch (err) {
         console.error('Failed to parse WebSocket message:', err);

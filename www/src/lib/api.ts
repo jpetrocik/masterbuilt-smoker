@@ -45,9 +45,24 @@ export interface PresenceData {
   status: 'online' | 'offline';
 }
 
+// Where a probe is in its cook, for the ETA (server/src/types/index.ts)
+export type ProbeCookPhase = 'inactive' | 'estimating' | 'cooking' | 'stalled' | 'done';
+
+export interface ProbePrediction {
+  phase: ProbeCookPhase;
+  etaSeconds: number | null; // null unless phase === 'cooking'
+  estimatedDoneAt: number | null; // Unix ms, null unless phase === 'cooking'
+  rateCPerHour: number | null;
+  stallLikely: boolean; // cooking toward a >= 85 °C target, not yet at the stall
+  carryoverWarning: boolean; // rising fast toward a < 85 °C target, within the pull-early margin
+}
+
+// One prediction per probe, keyed 1..4
+export type ProbePredictions = Record<1 | 2 | 3 | 4, ProbePrediction>;
+
 export interface WebSocketMessage {
-  type: 'historical' | 'live' | 'presence';
-  data: TelemetryData | TelemetryData[] | PresenceData;
+  type: 'historical' | 'live' | 'presence' | 'predictions';
+  data: TelemetryData | TelemetryData[] | PresenceData | ProbePredictions;
 }
 
 // Get list of online smokers

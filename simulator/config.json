@@ -8,5 +8,7 @@
   "resumeCook": null,
   "abortReason": null,
   "abortAfterSeconds": 60,
-  "cabinetSensorFaultAfterSeconds": null
+  "cabinetSensorFaultAfterSeconds": null,
+  "probeRateCPerHour": null,
+  "stall": null
 }
