@@ -18,7 +18,7 @@
 | 4 | PM-4 | Power Module | **MEDIUM** | Schematic values `J6 = "SSR 1"` / `J8 = "SSR 2"` imply mains dead-short (mismatch with PCB `HOT2`/`NEUTRAL2`) | `DONE` |
 | 5 | PM-5 | Power Module | **MEDIUM** | `/HOT` and `/NEUTRAL` 6–7 A pours are on `F.Cu` only (mirroring to `B.Cu` reinforces Faston tabs) | `DONE` |
 | 6 | PM-6 | Power Module | **MEDIUM** | `PS1` M3 standoff overlaps `F.Cu` `GND` trace (`-0.90 mm`) & bottom-side mains pin clearance to steel plate | `DONE` |
-| 7 | CTRL-1 | Controller | **HIGH** | Pre-fab check: Keyboard resistor ladder (`J2` → `GPIO36`) vs. ESP32 `ADC1` `2.45 V` linear ceiling | `OPEN (SKIPPED)` |
+| 7 | CTRL-1 | Controller | **HIGH** | Pre-fab check: Keyboard resistor ladder (`J2` → `GPIO36`) vs. ESP32 `ADC1` `2.45 V` linear ceiling | `DONE` |
 | 8 | CTRL-2 | Controller | **HIGH** | BOM ordering trap on `U4`: specify `AP7361C-33E-13` (not reversed-pinout `AP7361C-33ER-13`) | `DONE` |
 | 9 | CTRL-3 | Controller | **MEDIUM** | `GPIO5` (`HEAT`) reset pull-up vs. `R17 = 10 kΩ` (`0.60 V` at boot near `Q1` $V_{BE}$); consider `4.7 kΩ` | `DONE` |
 | 10 | CTRL-4 | Controller | **LOW** | Blue LED `D1` series resistor `R6 = 100 Ω` (`~4 mA`) much brighter than Red/Amber LEDs (`1 kΩ`, `~1.3 mA`) | `DONE` |
@@ -108,15 +108,19 @@
 ---
 
 ### Item 7 (`CTRL-1`) — [HIGH] Pre-fab check: Keyboard resistor ladder (`J2` → `GPIO36`) vs. ESP32 `ADC1` `2.45 V` ceiling
-- **Status:** `OPEN (SKIPPED)`
-- **Location:** `boards/controller/Controller.kicad_sch` (`J2`, `C12`, `U3` Pin 4 `SENSOR_VP`), `firmware/TODO.md`
+- **Status:** `DONE`
+- **Location:** `boards/controller/Controller.kicad_sch` (`J2`, `C12`, `R21`, `U3` Pin 4 `SENSOR_VP`), firmware issue #11
 - **Finding:**
   - `J2` (`KEYBOARD`) feeds `GPIO36` (`ADC1_CH0`, input-only — Wi-Fi safe).
   - Per Espressif `ESP32-WROOM-32UE` Datasheet Table 11, `ADC1` at `11 dB` attenuation has an effective linear measurement range of **`150–2450 mV`** and saturates (`4095`) near `~2.8–3.1 V`.
-  - Because the keyboard module has an internal `2 kΩ` pull-up to `+3V3`, open-circuit (`3.3 V`) saturates at `4095` (fine for "no key"), **but** if any key switch uses a resistor $> 5.8\text{ k}\Omega$ ($V_{\text{KB}} > 2.45\text{ V}$), multiple keys could compress or saturate into the same ADC reading.
+  - The keypad has its own `2 kΩ` pull-up to `+3V3` (`J2` pin 2), confirmed by measurement (see Decision / Notes); the controller board has no pull-up or pull-down on `KB`. With no key pressed `KB` sits at `3.3 V` and saturates at `4095` (fine for "no key"), **but** any key resistance $> 5.8\text{ k}\Omega$ puts $V_{\text{KB}} > 2.45\text{ V}$, where readings compress or saturate. With the keypad unplugged `KB` floats.
 - **Recommendation:**
   - Measure the Masterbuilt keyboard's per-key resistances before ordering the Controller PCB. If all pressed keys produce $< 2.4\text{ V}$, no hardware change is needed; if any pressed key exceeds `2.45 V`, add an `0805` pull-down resistor footprint from `KB` to `GND` (can always be left DNP if not needed).
-- **Decision / Notes:** _Skipped for now — kept open to circle back later._
+- **Decision / Notes:** **Accepted: fit a `10 kΩ` pull-down (2026-12-19)**
+  - Measured 2026-12-19 on the Masterbuilt keypad: `VCC`–`OUT` `2 kΩ` (the keypad's own pull-up); `OUT`–`GND` open with no key. Per key, `OUT`–`GND`: `SW1` ≈0 (`0.15 kΩ`, meter leads), `SW2` `0.33 kΩ`, `SW3` `0.84 kΩ`, `SW4` `1.83 kΩ`, `SW5` `6.52 kΩ`.
+  - Key map: `SW1` Up, `SW2` Right, `SW3` Left, `SW4` Down, `SW5` Enter.
+  - Without a pull-down, Enter (`SW5`) reads `2.53 V`, just above `ADC1`'s `2.45 V` linear limit, and `KB` floats with the keypad unplugged.
+  - Decision: fit a `10 kΩ` `0805` pull-down `R21` from `KB` to `GND` (next to `C12`, fitted, not DNP). Resulting voltages at `GPIO36`: Up ≈`0 V`, Right `0.45 V`, Left `0.92 V`, Down `1.44 V`, Enter `2.19 V`, no key `2.75 V`, keypad unplugged `0 V` (reads as Up).
 
 ---
 
