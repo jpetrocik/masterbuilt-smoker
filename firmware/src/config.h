@@ -95,6 +95,13 @@ static_assert(INPUT_REFERENCE == 0, "the +3V3 reference must be the first input"
 
 #define PID_WINDOW_SIZE 2000
 
+// Heat-up watch (heatwatch.h), on the filtered cabinet reading. Starting values,
+// guessed: set them from the next cook's measurements (a loaded cold start,
+// door-open recovery), with a clear margin below the slowest real rise.
+#define WATCH_DOG_TEMP_PERIOD_MS (10UL * 60UL * 1000UL) // the time allowed for each rise of WATCH_DOG_TEMP_INCREASE
+#define WATCH_DOG_TEMP_INCREASE 3.0                     // the rise required per period, °C
+#define WATCH_DOG_TEMP_MARGIN 20.0                      // watching stops this far below the target, °C (fixed, so it suits a 60 °C hold too)
+
 #define PROBE_LABEL_LENGTH 12 // longest probe label in bytes (the LCD fits about 10 characters)
 
 #define DEFAULT_DISPLAY_UNIT 'F' // 'F' or 'C': the display unit until one is saved (settings.h)
