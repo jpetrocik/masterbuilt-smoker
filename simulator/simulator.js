@@ -477,7 +477,8 @@ function simulate() {
     endCook();
   }
 
-  if (state.targetTemperature > 0) {
+  // Heat only during a cook, with a cabinet reading, and never while aborted (like the firmware's loop())
+  if (!state.abort.active && state.temperature !== null && state.targetTemperature > 0) {
     // Cabinet heats one step per interval, up to the target (and maxCabinetTemp)
     const ceiling = maxCabinetTemp === null ? state.targetTemperature : Math.min(state.targetTemperature, maxCabinetTemp);
     // From the fault start the last cabinet reading holds until it is gone
