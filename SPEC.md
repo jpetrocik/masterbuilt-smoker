@@ -188,7 +188,6 @@ their name in the manufacturer field would present it as one.
 | Cook elapsed | `sensor` (duration, s) | `cookTime` | |
 | Heater duty | `sensor` (%) | `dutyCycle` × 100 | `entity_category: diagnostic` |
 | Fault | `binary_sensor` (problem) | `abort` | Attribute or sensor for `abortReason` |
-| Can't reach target | `binary_sensor` (problem) | `cannotReachTarget` | See "Can't reach target" |
 | Fault reason | `sensor` (enum) | `abortReason` | `reference`, `cabinetSensor`, `overTemperature`, `adc` |
 | Boot reason, resumed | `sensor`, `binary_sensor` | `bootReason`, `resumed` | diagnostic |
 | Wi-Fi signal, IP, uptime | `sensor` | new status fields | diagnostic |
@@ -242,7 +241,6 @@ restart), QoS 0 (see 2), payload the event name:
 | Event (payload) | type / subtype | Fires when |
 |---|---|---|
 | `smoker_at_target` | `smoker_at_target` / `smoker` | Cabinet temperature ≥ target, first time per target (decided 2026-12-17; matches the server's rule) |
-| `cannot_reach_target` | `cannot_reach_target` / `smoker` | Heater at full power for 30 min while below target (see "Can't reach target") |
 | `probeN_at_target` | `probe_at_target` / `probe_N` | Probe N first reaches its target, once per target |
 | `timer_done` | `timer_done` / `cook_timer` | The cook timer runs out and ends the cook |
 | `cook_started` | `cook_started` / `smoker` | Target goes from 0 to a temperature |
@@ -263,21 +261,6 @@ Firmware changes:
   the state).
 - Offline and stall are not device events: the device can't report going offline, and stall detection stays in
   a blueprint (8). HA's own "device became unavailable" trigger covers offline.
-
-### Can't reach target
-
-At a high target in cold or windy weather the heater can run flat out and never reach the target, so the cook
-quietly stays short. The firmware reports it instead of hiding it with a tolerance.
-
-- **Condition:** the duty cycle is at 100 % (≥ 99 %) and the cabinet is below target, continuously for
-  `CANNOT_REACH_TARGET_MS` (30 min, new constant in `config.h`). Any sample that breaks either condition
-  restarts the 30 minutes.
-- **Report:** status field `cannotReachTarget: true`, the `cannot_reach_target` device trigger (once per
-  target), and a `binary_sensor` (problem) "Can't reach target".
-- **Warning only, not an abort** (decided 2026-12-17, as is the 30 min): the cook continues at full power, which is the best the smoker can do; the owner decides
-  (insulate or shelter the smoker, lower the target, or accept it). It clears when the cabinet reaches the
-  target, the target changes or the cook ends.
-- **State:** one timestamp (when the condition started) and the flag. Nothing is stored in NVS.
 
 These replace most of the notification blueprints in 8: a user picks a device trigger and a notify action in
 the UI. The blueprints remain for stall detection and as one-click examples.
