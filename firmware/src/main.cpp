@@ -453,8 +453,10 @@ void loop(void)
       endCook();
     }
 
-    // Heat only with a cabinet reading (none before the first OK sample, or once the input is not OK)
-    if (currentSmokerState.targetTemperature > 0 && currentSmokerState.temperature > NO_TEMPERATURE)
+    // Heat only during a cook, with a cabinet reading (none before the first OK
+    // sample, or once the input is not OK), and never while aborted
+    if (!currentSmokerState.abort.active && currentSmokerState.temperature > NO_TEMPERATURE &&
+        currentSmokerState.targetTemperature > 0)
     {
       computePID();
     }
