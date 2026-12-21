@@ -432,7 +432,8 @@ void loop(void)
 
     // Save the cook to RTC memory each read (500 ms) so a watchdog, crash or OTA
     // reset can resume it (review S1). It only uses this block for its timing.
-    if (currentSmokerState.targetTemperature > 0)
+    // Never while aborted or about to abort, so a reset can't resume heating.
+    if (!currentSmokerState.abort.active && !pendingAbort.active && currentSmokerState.targetTemperature > 0)
     {
       resume_save(&currentSmokerState, now);
     }
