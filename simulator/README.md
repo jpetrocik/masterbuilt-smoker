@@ -10,7 +10,7 @@ without hardware.
 - MQTT presence with birth and Last Will and Testament (LWT) messages
 - Publishes retained telemetry to `smoker/<smokerId>/status` every 5 seconds
 - Accepts commands on `smoker/<smokerId>/set/<key>`, and on the legacy `smoker/<smokerId>/command`
-- Simulates unplugged probes and a smoker that cannot reach its target
+- Simulates unplugged probes and a cabinet that cannot get hot enough
 - Simulates a safety abort, a failed cabinet sensor and a cook resumed after a reset
 
 ## Installation
@@ -30,7 +30,6 @@ Edit `config.json`:
   "publishInterval": 5000,
   "activeProbes": 4,
   "maxCabinetTemp": null,
-  "cannotReachTargetMinutes": 30,
   "bootReason": "powerOn",
   "resumeCook": null,
   "abortReason": null,
@@ -45,10 +44,8 @@ Edit `config.json`:
 - **activeProbes**: number of probes (0-4) that are plugged in; probes after these are unplugged and
   report a `null` temperature
 - **maxCabinetTemp**: the hottest the cabinet gets, in °C (default `null`, no limit). Set
-  it below the target to simulate a smoker that cannot reach its target: the heater then runs at full
-  power and `cannotReachTarget` turns true after `cannotReachTargetMinutes`
-- **cannotReachTargetMinutes**: minutes at full power below the target before `cannotReachTarget`
-  (default 30, as the firmware; lower it to test quickly)
+  it below the target to simulate a cabinet that cannot get hot enough: the heater then stays at full
+  power below the target
 - **bootReason**: why the simulated device last restarted, sent as `bootReason`: `"powerOn"`
   (default), `"software"`, `"crash"`, `"watchdog"`, `"brownout"` or `"other"`
 - **resumeCook**: the cook that was running before the restart (default `null`, none), for example
@@ -108,7 +105,6 @@ other `setX` to `x` (`setProbe1Target=73.9` is `probe1Target`).
   "cookTimer": 14400,
   "cookTime": 3600,
   "dutyCycle": 0.55,
-  "cannotReachTarget": false,
   "probe1Temperature": 62.5,
   "probe1Target": 73.9,
   "probe1Alarm": false,

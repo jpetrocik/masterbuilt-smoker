@@ -44,7 +44,6 @@ interface SmokerState {
   probe2: ProbeState;
   probe3: ProbeState;
   probe4: ProbeState;
-  cannotReachTarget: boolean;
   historicalData: TelemetryData[];
   nextThreshold: number; // Timestamp for the next 1-minute threshold during downsampling
   isConnecting: boolean;
@@ -70,7 +69,6 @@ export const useSmokerStore = create<SmokerState>((set, get) => ({
   probe2: initialProbe(2),
   probe3: initialProbe(3),
   probe4: initialProbe(4),
-  cannotReachTarget: false,
   historicalData: [],
   nextThreshold: 0,
   isConnecting: true,
@@ -91,7 +89,6 @@ export const useSmokerStore = create<SmokerState>((set, get) => ({
       probe2: probeFromTelemetry(data, 2, state.probe2),
       probe3: probeFromTelemetry(data, 3, state.probe3),
       probe4: probeFromTelemetry(data, 4, state.probe4),
-      cannotReachTarget: data.cannotReachTarget || false,
     });
   },
 
