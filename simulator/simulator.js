@@ -57,7 +57,7 @@ const PROBE_LABEL_LENGTH = 12; // bytes
 // Boot reasons and abort reasons the firmware sends (firmware/src/resume.cpp, status.h)
 const BOOT_REASONS = ['powerOn', 'software', 'crash', 'watchdog', 'brownout', 'other'];
 const RESUMING_BOOT_REASONS = ['software', 'crash', 'watchdog']; // resume_resetAllowsResume()
-const SIMULATED_ABORT_REASONS = ['overTemperature', 'reference', 'adc'];
+const SIMULATED_ABORT_REASONS = ['overTemperature', 'reference', 'adc', 'heatingFailed'];
 
 // Why this boot happened; a cook is resumed only after a software, crash or watchdog reset
 let bootReason = config.bootReason ?? 'powerOn';
@@ -90,6 +90,16 @@ if (cabinetSensorFaultAfterSeconds !== null && !isNonNegativeNumber(cabinetSenso
 const cabinetSensorFaultStartMs = cabinetSensorFaultAfterSeconds === null ? null : cabinetSensorFaultAfterSeconds * 1000;
 const cabinetSensorFaultAtMs = cabinetSensorFaultStartMs === null ? null :
   cabinetSensorFaultStartMs + SENSOR_ERROR_LIMIT * SENSOR_READ_INTERVAL_MS;
+// Heat-up watch (firmware/src/heatwatch.cpp, config.h): far below the target the
+// cabinet must rise WATCH_DOG_TEMP_INCREASE each period, or the smoker aborts
+const WATCH_DOG_TEMP_INCREASE = 3.0; // °C
+const WATCH_DOG_TEMP_MARGIN = 20.0; // °C below the target where watching stops
+// The period; the firmware's is 600 s, a shorter one makes heatingFailed quicker to test
+let heatWatchPeriodSeconds = config.heatWatchPeriodSeconds ?? 600;
+if (!isNonNegativeNumber(heatWatchPeriodSeconds) || heatWatchPeriodSeconds === 0) {
+  console.warn(`Invalid heatWatchPeriodSeconds "${heatWatchPeriodSeconds}", using 600.`);
+  heatWatchPeriodSeconds = 600;
+}
 const startTime = Date.now();
 
 // MQTT Topics
@@ -142,6 +152,7 @@ const state = {
   tuning: { kp: null, ki: null, kd: null },
   abort: { active: false, reason: '' }, // clears only by restarting the simulator (power-cycling)
   resumed: false,
+  heatWatch: { watching: false, checkpoint: 0, deadline: 0 }, // only a cabinet reading and endCook() change it
   probes: []
 };
 
@@ -206,6 +217,7 @@ console.log(`Publish Interval: ${publishInterval}ms`);
 console.log(`Active Probes: ${activeProbes}`);
 console.log(`Max Cabinet Temp: ${maxCabinetTemp === null ? 'none' : `${maxCabinetTemp}°C`}`);
 console.log(`Abort: ${abortReason === null ? 'none' : abortReason === 'adc' ? 'adc (at start)' : `${abortReason} after ${abortAtMs / 1000} s`}`);
+console.log(`Heat-up Watch Period: ${heatWatchPeriodSeconds} s`);
 console.log(`Cabinet Sensor Fault: ${cabinetSensorFaultAfterSeconds === null ? 'none' : `after ${cabinetSensorFaultAfterSeconds} s`}`);
 console.log(`Presence Topic: ${presenceTopic}`);
 console.log(`Status Topic: ${statusTopic}`);
@@ -293,6 +305,31 @@ function endCook() {
   state.dutyCycle = 0;
   state.cookStarted = false;
   state.timerSet = false;
+  state.heatWatch.watching = false;
+}
+
+// One cabinet reading of a running cook (°C), like the firmware's heatwatch_update():
+// starts watching more than WATCH_DOG_TEMP_INCREASE below target - WATCH_DOG_TEMP_MARGIN,
+// moves the checkpoint up as soon as it is reached, stops once the next one would be
+// past target - WATCH_DOG_TEMP_MARGIN. True when the deadline passed without reaching it.
+function heatWatchUpdate(watch, current, target, now) {
+  const stopBelow = target - WATCH_DOG_TEMP_MARGIN;
+  if (watch.watching) {
+    if (current >= stopBelow) {
+      watch.watching = false;
+      return false;
+    }
+    if (current < watch.checkpoint) {
+      return now >= watch.deadline;
+    }
+    // Checkpoint reached: the next step starts from here, as a start does
+  }
+  watch.watching = current + WATCH_DOG_TEMP_INCREASE < stopBelow;
+  if (watch.watching) {
+    watch.checkpoint = current + WATCH_DOG_TEMP_INCREASE;
+    watch.deadline = now + heatWatchPeriodSeconds * 1000;
+  }
+  return false;
 }
 
 // targetTemp (°C): 0 or anything that isn't a 1-decimal number ends the cook; out of range is ignored
@@ -469,6 +506,13 @@ function simulate() {
   } else {
     // Off: temperatures hold
     state.dutyCycle = 0;
+  }
+
+  // Heat-up watch, on each cabinet reading while a cook runs
+  if (state.targetTemperature > 0 && !state.abort.active && state.temperature !== null &&
+      heatWatchUpdate(state.heatWatch, state.temperature, state.targetTemperature, now)) {
+    console.log('Cabinet not heating');
+    abort('heatingFailed');
   }
 
   for (const probe of state.probes) {

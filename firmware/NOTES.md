@@ -128,9 +128,20 @@ The code is in `src/sensors.cpp`; the input table and the thresholds are in `src
 - **Resume:** the cook (target, probe targets, elapsed time, timer remaining) is kept in RTC
   memory. It resumes after a watchdog, software (including OTA) or crash reset, at most 3 times in
   10 minutes, but never after power-on or brownout. The status reports `bootReason` and `resumed`.
+- **Heat-up watch** (`heatwatch.cpp`, after Marlin's `HeaterWatch`): on every cabinet reading
+  while a cook runs, a cabinet more than `WATCH_DOG_TEMP_MARGIN` (20 °C) below the target must rise
+  `WATCH_DOG_TEMP_INCREASE` (3 °C) within `WATCH_DOG_TEMP_PERIOD_MS` (10 min), or the smoker aborts
+  with `heatingFailed`. Each checkpoint reached starts the next step at once, with a fresh period;
+  the watch stops once the next checkpoint would be inside the margin, and starts again on a gross
+  drop below it. It doesn't look at the duty cycle. Only a reading and `endCook()` change it, so
+  resending a target can't push the deadline out; turning the cook off and on, or a reset, gives a
+  fresh period. The three values are guesses until the next cook is measured (issue #52). At boot
+  the sensors are read (up to 3 times, 500 ms apart) until the cabinet has a reading, before a cook
+  is resumed.
 - **Abort:** a filtered cabinet reading above `ABORT_TEMP` (175 °C), a cabinet or +3V3 sensor
-  fault, or an ADS1115 that fails to start at boot ends the cook, turns the heater off and sets
-  `abort` and `abortReason` (`overTemperature`, `cabinetSensor`, `reference`, `adc`) in the status. Sensors are still read, for the display only. Wi-Fi, MQTT and OTA keep running. Only unplugging the
+  fault, an ADS1115 that fails to start at boot, or a cabinet that stops heating (heat-up watch)
+  ends the cook, turns the heater off and sets `abort` and `abortReason` (`overTemperature`,
+  `cabinetSensor`, `reference`, `adc`, `heatingFailed`) in the status. Sensors are still read, for the display only. Wi-Fi, MQTT and OTA keep running. Only unplugging the
   smoker clears it.
 - The smoker's own thermal cutoff stays in the heater circuit as the last line of defence. A
   resistive (corroded) cabinet connection that reads too cold can't be detected by the firmware.

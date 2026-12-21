@@ -34,7 +34,8 @@ Edit `config.json`:
   "resumeCook": null,
   "abortReason": null,
   "abortAfterSeconds": 60,
-  "cabinetSensorFaultAfterSeconds": null
+  "cabinetSensorFaultAfterSeconds": null,
+  "heatWatchPeriodSeconds": 600
 }
 ```
 
@@ -45,7 +46,8 @@ Edit `config.json`:
   report a `null` temperature
 - **maxCabinetTemp**: the hottest the cabinet gets, in °C (default `null`, no limit). Set
   it below the target to simulate a cabinet that cannot get hot enough: the heater then stays at full
-  power below the target
+  power below the target. More than 20 °C below the target, that ends in a `"heatingFailed"` abort
+  (see `heatWatchPeriodSeconds`)
 - **bootReason**: why the simulated device last restarted, sent as `bootReason`: `"powerOn"`
   (default), `"software"`, `"crash"`, `"watchdog"`, `"brownout"` or `"other"`
 - **resumeCook**: the cook that was running before the restart (default `null`, none), for example
@@ -55,7 +57,7 @@ Edit `config.json`:
   is `"software"`, `"crash"` or `"watchdog"`; then the cook runs on from the start, with the cabinet at
   the target (or `maxCabinetTemp`, if lower), and `resumed` is `true`
 - **abortReason**: simulates a safety abort (default `null`, none): `"overTemperature"`,
-  `"reference"` (the +3V3 reference failed: the cabinet and probe temperatures turn `null`) or
+  `"heatingFailed"`, `"reference"` (the +3V3 reference failed: the cabinet and probe temperatures turn `null`) or
   `"adc"` (the ADC failed to start: aborted from the start, every temperature `null`, nothing
   resumed). As the firmware, an abort ends the cook, the heat stays off, a non-zero `targetTemp` is
   ignored, and it stays aborted until the simulator is restarted. For a `"cabinetSensor"` abort, set
@@ -65,6 +67,11 @@ Edit `config.json`:
   shorted, and stays failed (default `null`, never). As the firmware, the last reading holds for 1.5 s
   (3 bad samples in a row), then `smokerTemperature` turns `null` and the smoker aborts with
   `"cabinetSensor"`, unless it has already aborted
+- **heatWatchPeriodSeconds**: the heat-up watch period (default 600, the firmware's). As the
+  firmware, while a cook runs and the cabinet is more than 20 °C below the target, it must rise 3 °C
+  within each period, or the smoker aborts with `"heatingFailed"`. Set it shorter to test that abort
+  quickly, with `maxCabinetTemp` more than 20 °C below the target; keep it above 60, because the
+  simulated cabinet starts heating a minute after the cook starts
 
 Command-line overrides: `--smokerId <id>` and `--probes <0-4>`.
 

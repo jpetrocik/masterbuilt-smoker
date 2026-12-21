@@ -13,6 +13,7 @@
 #include "resume.h"
 #include "settings.h"
 #include "parse.h"
+#include "heatwatch.h"
 
 #ifdef MQTT_ENABLED
 #include "mqtt.h"
@@ -29,6 +30,7 @@ unsigned long now;
 status_state currentSmokerState;
 unsigned long lastSensorRead;
 AbortState pendingAbort; // set to trigger an abort
+HeatWatch heatWatch;     // heat-up watch; only a cabinet reading and endCook() change it
 
 // Records an abort for loop() to carry out (endCook(), then the status).
 void requestAbort(const char *reason)
@@ -79,6 +81,7 @@ void endCook()
   stopHeating();
   currentSmokerState.cookStarted = false;
   currentSmokerState.timerSet = false;
+  heatwatch_stop(heatWatch);
   resume_clear();
 }
 
@@ -349,6 +352,27 @@ void handleCommand(const Command &command)
   }
 }
 
+// Reads the sensors at boot until the +3V3 reference and the cabinet are OK, a
+// fault requests an abort, or SENSOR_ERROR_LIMIT reads are done, so a resumed
+// cook starts from a real cabinet reading. loop()'s first read follows
+// SENSOR_READ_INTERVAL_MS later.
+void readSensorsAtBoot()
+{
+  for (int reads = 1;; reads++)
+  {
+    now = millis();
+    readSensors();
+    lastSensorRead = now;
+    bool valid = sensors_state(INPUT_REFERENCE) == INPUT_OK && sensors_state(INPUT_CABINET) == INPUT_OK;
+    if (valid || pendingAbort.active || reads >= SENSOR_ERROR_LIMIT)
+    {
+      return;
+    }
+    delay(SENSOR_READ_INTERVAL_MS);
+    esp_task_wdt_reset();
+  }
+}
+
 void handleWifiState(bool connected)
 {
 #ifdef LCD_SUPPORTED
@@ -397,6 +421,12 @@ void setup(void)
   }
   else
   {
+    readSensorsAtBoot();
+  }
+
+  // After a boot abort the saved cook is not resumed: loop()'s endCook() discards it
+  if (!pendingAbort.active)
+  {
     currentSmokerState.resumed = resume_restore(&currentSmokerState, millis());
   }
 
@@ -429,6 +459,14 @@ void loop(void)
   {
     readSensors();
     lastSensorRead = now;
+
+    // The cabinet must keep rising while it is far below the target (heatwatch.h)
+    if (!currentSmokerState.abort.active && currentSmokerState.targetTemperature > 0 &&
+        heatwatch_update(heatWatch, currentSmokerState.temperature, currentSmokerState.targetTemperature, now))
+    {
+      Serial.println("Cabinet not heating, aborting!");
+      requestAbort("heatingFailed");
+    }
 
     // Save the cook to RTC memory each read (500 ms) so a watchdog, crash or OTA
     // reset can resume it (review S1). It only uses this block for its timing.
