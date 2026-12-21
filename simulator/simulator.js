@@ -315,7 +315,8 @@ function endCook() {
 function heatWatchUpdate(watch, current, target, now) {
   const stopBelow = target - WATCH_DOG_TEMP_MARGIN;
   if (watch.watching) {
-    if (current >= stopBelow) {
+    // In the margin, or a lowered target put the checkpoint there
+    if (current >= stopBelow || watch.checkpoint >= stopBelow) {
       watch.watching = false;
       return false;
     }

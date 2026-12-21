@@ -163,6 +163,19 @@ void test_target_decrease_stops_watching()
   TEST_ASSERT_FALSE(watch.watching);
 }
 
+void test_target_decrease_moves_margin_below_checkpoint()
+{
+  HeatWatch watch = {};
+  heatwatch_update(watch, 60.0, 107.0, 0); // checkpoint 63
+  TEST_ASSERT_TRUE(watch.watching);
+  // Lowered to 82: 60 is still below the margin (62), but the checkpoint is past it,
+  // and a fresh start at 60 wouldn't watch (60 + 3 >= 62): stop
+  TEST_ASSERT_FALSE(heatwatch_update(watch, 60.0, 82.0, 1000));
+  TEST_ASSERT_FALSE(watch.watching);
+  TEST_ASSERT_FALSE(heatwatch_update(watch, 60.0, 82.0, 2 * PERIOD));
+  TEST_ASSERT_FALSE(watch.watching);
+}
+
 void test_no_temperature_changes_nothing()
 {
   HeatWatch watch = {};
@@ -193,6 +206,7 @@ int main()
   RUN_TEST(test_target_increase_starts_watching);
   RUN_TEST(test_target_increase_keeps_deadline);
   RUN_TEST(test_target_decrease_stops_watching);
+  RUN_TEST(test_target_decrease_moves_margin_below_checkpoint);
   RUN_TEST(test_no_temperature_changes_nothing);
   return UNITY_END();
 }

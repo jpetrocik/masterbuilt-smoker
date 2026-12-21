@@ -11,7 +11,8 @@ bool heatwatch_update(HeatWatch &watch, double current, double target, unsigned 
   double stopBelow = target - WATCH_DOG_TEMP_MARGIN;
   if (watch.watching)
   {
-    if (current >= stopBelow)
+    // In the margin, or a lowered target put the checkpoint there
+    if (current >= stopBelow || watch.checkpoint >= stopBelow)
     {
       watch.watching = false;
       return false;

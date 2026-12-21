@@ -461,7 +461,8 @@ void loop(void)
     lastSensorRead = now;
 
     // The cabinet must keep rising while it is far below the target (heatwatch.h)
-    if (!currentSmokerState.abort.active && currentSmokerState.targetTemperature > 0 &&
+    // Not after a fault this read: the first fault gives the reason
+    if (!currentSmokerState.abort.active && !pendingAbort.active && currentSmokerState.targetTemperature > 0 &&
         heatwatch_update(heatWatch, currentSmokerState.temperature, currentSmokerState.targetTemperature, now))
     {
       Serial.println("Cabinet not heating, aborting!");
@@ -470,7 +471,8 @@ void loop(void)
 
     // Save the cook to RTC memory each read (500 ms) so a watchdog, crash or OTA
     // reset can resume it (review S1). It only uses this block for its timing.
-    if (currentSmokerState.targetTemperature > 0)
+    // Not with an abort pending: endCook() clears it right after.
+    if (currentSmokerState.targetTemperature > 0 && !pendingAbort.active)
     {
       resume_save(&currentSmokerState, now);
     }
