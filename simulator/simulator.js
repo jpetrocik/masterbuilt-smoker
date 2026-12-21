@@ -44,14 +44,12 @@ if (activeProbesArgValue !== null) {
 // The cabinet can't heat past this (°C); set it below the target to
 // simulate a smoker that cannot reach its target. null: no limit.
 const maxCabinetTemp = config.maxCabinetTemp ?? null;
-const cannotReachTargetMs = (config.cannotReachTargetMinutes ?? 30) * 60 * 1000;
 
 // Firmware limits (firmware/src/config.h), in °C
 const MIN_TEMP = 23.9; // 75 F, lowest accepted cabinet target
 const MAX_TEMP = 135.0; // 275 F, highest accepted cabinet target
 const MIN_PROBE_TARGET = 23.9; // 75 F
 const MAX_PROBE_TARGET = 107.2; // 225 F
-const CANNOT_REACH_TARGET_DUTY = 0.99;
 const SENSOR_READ_INTERVAL_MS = 500;
 const SENSOR_ERROR_LIMIT = 3; // bad samples in a row before an input is open or failed
 const PROBE_LABEL_LENGTH = 12; // bytes
@@ -169,8 +167,6 @@ const state = {
   timerStart: 0,
   timerDurationMs: 0,
   dutyCycle: 0,
-  cannotReachTarget: false,
-  fullPowerSince: 0,
   smokerNextIncrementTime: 0,
   tuning: { kp: null, ki: null, kd: null },
   abort: { active: false, reason: '' }, // clears only by restarting the simulator (power-cycling)
@@ -224,7 +220,6 @@ function boot() {
   state.temperature = maxCabinetTemp === null ? resumeCook.targetTemp : Math.min(resumeCook.targetTemp, maxCabinetTemp);
   state.cookStarted = true;
   state.cookStartTime = now - resumeCook.cookMinutes * 60 * 1000;
-  state.fullPowerSince = now;
   if (resumeCook.timerMinutes > 0) {
     state.timerSet = true;
     state.timerStart = now;
@@ -327,7 +322,6 @@ function parseDecimal(text) {
 
 function endCook() {
   state.targetTemperature = 0;
-  state.cannotReachTarget = false;
   state.dutyCycle = 0;
   state.cookStarted = false;
   state.timerSet = false;
@@ -357,11 +351,6 @@ function setTargetTemperature(value) {
     state.cookStartTime = now;
     state.smokerNextIncrementTime = now + 60 * 1000;
     console.log('Smoker turned ON');
-  }
-  // A new target restarts the can't-reach-target wait
-  if (requestedTemp !== state.targetTemperature) {
-    state.cannotReachTarget = false;
-    state.fullPowerSince = now;
   }
   state.targetTemperature = requestedTemp;
   console.log(`Set smoker target temperature: ${requestedTemp}°C`);
@@ -446,23 +435,6 @@ function handleLegacyCommand(command) {
   handleCommand(key, value);
 }
 
-// Can't-reach-target warning, as the firmware: full power below the target,
-// without a break, for cannotReachTargetMs. Cleared once the target is reached.
-function checkCannotReachTarget(now) {
-  const belowTarget = state.temperature !== null && state.temperature < state.targetTemperature;
-  if (state.targetTemperature > 0 && belowTarget && state.dutyCycle >= CANNOT_REACH_TARGET_DUTY) {
-    if (!state.cannotReachTarget && now - state.fullPowerSince >= cannotReachTargetMs) {
-      state.cannotReachTarget = true;
-      console.log(`Can't reach the target: full power for ${cannotReachTargetMs / 60000} minutes`);
-    }
-    return;
-  }
-  state.fullPowerSince = now;
-  if (state.temperature !== null && !belowTarget) {
-    state.cannotReachTarget = false;
-  }
-}
-
 // A failed cabinet sensor, after SENSOR_ERROR_LIMIT bad samples in a row: the cabinet
 // has no reading and, unless already aborted, the smoker aborts
 function failCabinetSensor() {
@@ -537,8 +509,6 @@ function simulate() {
     state.dutyCycle = 0;
   }
 
-  checkCannotReachTarget(now);
-
   for (const probe of state.probes) {
     probe.alarm = probe.current !== null && probe.target > 0 && probe.current > probe.target;
   }
@@ -568,8 +538,7 @@ function buildPayload() {
     smokerTarget: state.targetTemperature,
     cookTimer: state.timerSet ? Math.max(0, Math.round((state.timerDurationMs - (now - state.timerStart)) / 1000)) : 0,
     cookTime: state.cookStarted ? Math.round((now - state.cookStartTime) / 1000) : 0,
-    dutyCycle: Math.round(state.dutyCycle * 100) / 100,
-    cannotReachTarget: state.cannotReachTarget
+    dutyCycle: Math.round(state.dutyCycle * 100) / 100
   };
 
   state.probes.forEach((probe, i) => {

@@ -33,7 +33,6 @@ struct status_state
   unsigned long timerDuration = 0;
 
   double dutyCycle = 0;
-  bool cannotReachTarget = false; // full power below the target for CANNOT_REACH_TARGET_MS; a warning
 
   AbortState abort;
   const char *bootReason = "";

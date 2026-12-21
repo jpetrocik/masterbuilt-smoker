@@ -15,7 +15,6 @@ interface SmokerNotificationState {
   stall: { [key: number]: NotificationLock };
   carryover: { [key: number]: NotificationLock };
   status: DelayNotificationLock;
-  cannotReachTarget: NotificationLock;
 }
 
 // In-memory state store
@@ -37,7 +36,6 @@ function getSmokerState(smokerId: string): SmokerNotificationState {
       stall: {},
       carryover: {},
       status: getDefaultLock(),
-      cannotReachTarget: getDefaultLock(),
     });
   }
   return smokerStates.get(smokerId)!;
@@ -169,22 +167,4 @@ export function clearCarryoverNotificationLocks(smokerId: string): void {
   if (state) {
     state.carryover = {};
   }
-}
-
-/**
- * Manages the notification lock for the smoker's cannot-reach-target warning.
- * The lock resets when the warning goes from not seen or false to true, once per occurrence.
- * @returns The notification lock for the cannot-reach-target warning.
- */
-export function getAndUpdateCannotReachTargetNotificationLock(smokerId: string, cannotReachTarget: boolean): NotificationLock {
-  const state = getSmokerState(smokerId);
-  const notificationLock = state.cannotReachTarget;
-
-  const currentValue = cannotReachTarget ? 1 : 0;
-  if (notificationLock.lastSeenValue !== 1 && currentValue === 1) {
-    notificationLock.notified = false;
-  }
-
-  notificationLock.lastSeenValue = currentValue;
-  return notificationLock;
 }
