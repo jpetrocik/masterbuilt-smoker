@@ -36,7 +36,6 @@ export interface SmokerTelemetryPayload {
   probe4Target: number; // 0 when unset
   probe4Alarm?: boolean;
   probe4Label: string;
-  cannotReachTarget: boolean; // heater near full duty below target for 30 min; the cook continues
   // Auto-Hold; firmware without it doesn't send these
   holdProbe?: number; // 0 off, 1..4
   holdTemp?: number; // 0 off
@@ -54,7 +53,7 @@ export interface SmokerTelemetryData extends SmokerTelemetryPayload {
 // cook_history stores the temperatures, targets, timers, not the labels or diagnostics
 export interface CookHistoryRow extends Omit<SmokerTelemetryData,
   'probe1Label' | 'probe2Label' | 'probe3Label' | 'probe4Label' |
-  'cannotReachTarget' | 'holdProbe' | 'holdTemp' | 'holdActive' | 'rssi' | 'ip' | 'uptime'> {
+  'holdProbe' | 'holdTemp' | 'holdActive' | 'rssi' | 'ip' | 'uptime'> {
   id: number;
 }
 

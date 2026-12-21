@@ -8,7 +8,7 @@ import {
   Tooltip,
   ResponsiveContainer,
 } from 'recharts';
-import { Wifi, WifiOff, Flame, TriangleAlert, Timer } from 'lucide-react';
+import { Wifi, WifiOff, Flame, Timer } from 'lucide-react';
 import { cn } from '../lib/utils';
 import { useSmokerStore, type ProbeNumber } from '../store/useSmokerStore';
 import { useUserPreferenceStore } from '../store/useUserPreferenceStore';
@@ -45,7 +45,6 @@ export const SmokerDashboard: React.FC = () => {
     probe2,
     probe3,
     probe4,
-    cannotReachTarget,
     holdProbe,
     holdTemp,
     holdActive,
@@ -374,16 +373,6 @@ export const SmokerDashboard: React.FC = () => {
           )}
         </div>
       </header>
-
-      {cannotReachTarget && (
-        <div role="alert" className="mb-6 flex items-start gap-3 rounded-xl border border-amber-600 bg-amber-950/60 p-4 text-amber-200">
-          <TriangleAlert className="mt-0.5 shrink-0 text-amber-400" size={20} />
-          <div className="text-sm">
-            <div className="font-semibold">Can't reach target temperature</div>
-            <div>The heater has been at full power for 30 minutes without reaching the target. The cook continues.</div>
-          </div>
-        </div>
-      )}
 
       {/* Temperature Grid */}
       <div className="grid grid-cols-2 gap-4 mb-8">

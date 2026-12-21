@@ -14,7 +14,6 @@ interface SmokerNotificationState {
   probes: { [key: number]: NotificationLock };
   stall: { [key: number]: NotificationLock };
   status: DelayNotificationLock;
-  cannotReachTarget: NotificationLock;
   holdActive: NotificationLock;
 }
 
@@ -36,7 +35,6 @@ function getSmokerState(smokerId: string): SmokerNotificationState {
       probes: {},
       stall: {},
       status: getDefaultLock(),
-      cannotReachTarget: getDefaultLock(),
       holdActive: getDefaultLock(),
     });
   }
@@ -155,14 +153,6 @@ function updateRisingEdgeLock(notificationLock: NotificationLock, isOn: boolean)
 
   notificationLock.lastSeenValue = currentValue;
   return notificationLock;
-}
-
-/**
- * Manages the notification lock for the smoker's cannot-reach-target warning.
- * @returns The notification lock for the cannot-reach-target warning.
- */
-export function getAndUpdateCannotReachTargetNotificationLock(smokerId: string, cannotReachTarget: boolean): NotificationLock {
-  return updateRisingEdgeLock(getSmokerState(smokerId).cannotReachTarget, cannotReachTarget);
 }
 
 /**

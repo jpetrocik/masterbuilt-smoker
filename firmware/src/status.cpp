@@ -54,7 +54,6 @@ char *status_stateJson(status_state *state)
   status_statusJson["cookTimer"] = status_timerRemainingSeconds(state, now);
   status_statusJson["cookTime"] = status_cookElapsedSeconds(state, now);
   status_statusJson["dutyCycle"] = state->dutyCycle;
-  status_statusJson["cannotReachTarget"] = state->cannotReachTarget;
 
   for (int i = 0; i < PROBE_COUNT; i++)
   {

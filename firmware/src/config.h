@@ -96,11 +96,6 @@ static_assert(INPUT_REFERENCE == 0, "the +3V3 reference must be the first input"
 
 #define PID_WINDOW_SIZE 2000
 
-// Can't-reach-target warning: the duty cycle at least CANNOT_REACH_TARGET_DUTY with the
-// cabinet below target, without a break, for CANNOT_REACH_TARGET_MS. Not an abort.
-#define CANNOT_REACH_TARGET_DUTY 0.99
-#define CANNOT_REACH_TARGET_MS (30UL * 60UL * 1000UL)
-
 #define PROBE_LABEL_LENGTH 12 // longest probe label in bytes (the LCD fits about 10 characters)
 
 #define DEFAULT_DISPLAY_UNIT 'F' // 'F' or 'C': the display unit until one is saved (settings.h)

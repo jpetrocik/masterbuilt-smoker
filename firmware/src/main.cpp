@@ -30,7 +30,6 @@ unsigned long now;
 status_state currentSmokerState;
 unsigned long lastSensorRead;
 AbortState pendingAbort; // set to trigger an abort
-unsigned long fullPowerSince; // last time the heater was not at full power below the target
 
 // Records an abort for loop() to carry out (endCook(), then the status).
 void requestAbort(const char *reason)
@@ -78,7 +77,6 @@ void stopHeating()
 void endCook()
 {
   currentSmokerState.targetTemperature = 0;
-  currentSmokerState.cannotReachTarget = false;
   stopHeating();
   currentSmokerState.cookStarted = false;
   currentSmokerState.timerSet = false;
@@ -158,33 +156,6 @@ void readSensors()
   }
 }
 
-// Can't-reach-target warning (SPEC §3): the heater at full power with the cabinet
-// below the target, without a break, for CANNOT_REACH_TARGET_MS. Not an abort: the
-// cook continues. It clears when the cabinet reaches the target, the target
-// changes (setTargetTemperature()) or the cook ends (endCook()).
-void checkCannotReachTarget()
-{
-  bool belowTarget = currentSmokerState.temperature > NO_TEMPERATURE &&
-                     currentSmokerState.temperature < currentSmokerState.targetTemperature;
-
-  if (currentSmokerState.targetTemperature > 0 && belowTarget &&
-      currentSmokerState.dutyCycle >= CANNOT_REACH_TARGET_DUTY)
-  {
-    if (!currentSmokerState.cannotReachTarget && now - fullPowerSince >= CANNOT_REACH_TARGET_MS)
-    {
-      currentSmokerState.cannotReachTarget = true;
-      Serial.println("Can't reach the target: full power for 30 minutes");
-    }
-    return;
-  }
-
-  fullPowerSince = now;
-  if (currentSmokerState.temperature >= currentSmokerState.targetTemperature)
-  {
-    currentSmokerState.cannotReachTarget = false;
-  }
-}
-
 // D1 (blue), highest priority first: abort 4 Hz; no Wi-Fi a short flash every
 // 2 s; Wi-Fi without MQTT 1 Hz; on when Wi-Fi and MQTT are connected.
 void updateStatusLed()
@@ -211,18 +182,6 @@ void updateStatusLed()
   digitalWrite(LED_PIN, on ? HIGH : LOW);
 }
 
-// Sets the cabinet target of a running or starting cook. A new target restarts
-// the can't-reach-target wait.
-void changeTargetTemperature(double newTargetTemp)
-{
-  if (newTargetTemp != currentSmokerState.targetTemperature)
-  {
-    currentSmokerState.cannotReachTarget = false;
-    fullPowerSince = now; // commands and the hold trigger run in loop(), after now is set
-  }
-  currentSmokerState.targetTemperature = newTargetTemp;
-}
-
 // Auto-Hold trigger: the hold probe at its target (its probe alarm, so the hold
 // and the alarm agree) drops the cabinet target to the hold temperature. The
 // cook time and the cook timer keep running.
@@ -238,7 +197,7 @@ void checkHold()
   if (hold_shouldTrigger(hold, currentSmokerState.alarmProbe[hold.probe - 1]))
   {
     hold.active = true;
-    changeTargetTemperature(hold.temp);
+    currentSmokerState.targetTemperature = hold.temp;
     Serial.printf("Auto-Hold: probe %d at target, holding at %.1f\n", hold.probe, hold.temp);
   }
 }
@@ -281,7 +240,7 @@ void setTargetTemperature(const char *value)
   }
   // A target set by hand takes back control from an active hold
   hold_clearIfActive(currentSmokerState.hold);
-  changeTargetTemperature(newTargetTemp);
+  currentSmokerState.targetTemperature = newTargetTemp;
 }
 
 // holdProbe: see hold_setProbe(). Never starts a cook; a new probe while the
@@ -309,7 +268,7 @@ void setHoldTemp(const char *value)
   HoldState &hold = currentSmokerState.hold;
   if (hold_setTemp(hold, value) && hold.active && currentSmokerState.targetTemperature > 0)
   {
-    changeTargetTemperature(hold.temp);
+    currentSmokerState.targetTemperature = hold.temp;
   }
 }
 
@@ -530,7 +489,6 @@ void loop(void)
   if (now - lastSensorRead >= SENSOR_READ_INTERVAL_MS)
   {
     readSensors();
-    checkCannotReachTarget();
     checkHold();
     lastSensorRead = now;
 

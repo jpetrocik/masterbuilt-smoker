@@ -44,7 +44,6 @@ interface SmokerState {
   probe2: ProbeState;
   probe3: ProbeState;
   probe4: ProbeState;
-  cannotReachTarget: boolean;
   holdProbe: number; // 0 off, 1..4
   holdTemp: number; // 0 off
   holdActive: boolean;
@@ -74,7 +73,6 @@ export const useSmokerStore = create<SmokerState>((set, get) => ({
   probe2: initialProbe(2),
   probe3: initialProbe(3),
   probe4: initialProbe(4),
-  cannotReachTarget: false,
   holdProbe: 0,
   holdTemp: 0,
   holdActive: false,
@@ -98,7 +96,6 @@ export const useSmokerStore = create<SmokerState>((set, get) => ({
       probe2: probeFromTelemetry(data, 2, state.probe2),
       probe3: probeFromTelemetry(data, 3, state.probe3),
       probe4: probeFromTelemetry(data, 4, state.probe4),
-      cannotReachTarget: data.cannotReachTarget || false,
       // History rows carry no hold fields, so an absent field keeps the previous value
       holdProbe: data.holdProbe ?? state.holdProbe,
       holdTemp: data.holdTemp ?? state.holdTemp,
