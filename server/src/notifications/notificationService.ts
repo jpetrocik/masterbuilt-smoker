@@ -3,7 +3,7 @@ import { telemetryEmitter } from '../utils/eventEmitter';
 import { FcmToken, SmokerTelemetryData, TemperatureUnit } from '../types';
 import { getTokensForSmoker } from '../database/database';
 import { messaging } from '../firebase/firebaseAdmin';
-import { getAndUpdateCookTimerNotificationLock, getAndUpdateSmokerTemperatureNotificationLock, getAndUpdateProbeTemperatureNotificationLock, getAndUpdatePresenceLock, getAndUpdateCannotReachTargetNotificationLock } from '../state/smokerState';
+import { getAndUpdateCookTimerNotificationLock, getAndUpdateSmokerTemperatureNotificationLock, getAndUpdateProbeTemperatureNotificationLock, getAndUpdatePresenceLock } from '../state/smokerState';
 
 export function initNotificationService(): void {
   telemetryEmitter.on('telemetry', (smokerTelemetryData: SmokerTelemetryData) => {
@@ -54,7 +54,7 @@ function sendTemperatureNotification(tokens: FcmToken[], title: string, bodyInUn
 }
 
 function evaluateAndSend(smokerTelemetryData: SmokerTelemetryData): void {
-  const { smokerId, smokerTemperature, smokerTarget, cookTimer, cannotReachTarget } = smokerTelemetryData;
+  const { smokerId, smokerTemperature, smokerTarget, cookTimer } = smokerTelemetryData;
 
   // --- Check Smoker Temperature ---
   if (smokerTarget > 0) {
@@ -84,16 +84,6 @@ function evaluateAndSend(smokerTelemetryData: SmokerTelemetryData): void {
           lock.notified = true; // Mark as notified to prevent duplicates until target changes
         }
       }
-    }
-  }
-
-  // --- Check Cannot Reach Target ---
-  const cannotReachTargetLock = getAndUpdateCannotReachTargetNotificationLock(smokerId, cannotReachTarget);
-  if (!cannotReachTargetLock.notified && cannotReachTarget) {
-    const tokens = getTokensForSmoker(smokerId);
-    if (tokens.length > 0) {
-      sendTemperatureNotification(tokens, 'Smoker Cannot Reach Target', unit => `The heater cannot get the smoker to ${formatTemperature(smokerTarget, unit)}. The cook continues.`);
-      cannotReachTargetLock.notified = true; // Mark as notified until the warning clears and returns
     }
   }
 

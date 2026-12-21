@@ -29,7 +29,6 @@ unsigned long now;
 status_state currentSmokerState;
 unsigned long lastSensorRead;
 AbortState pendingAbort; // set to trigger an abort
-unsigned long fullPowerSince; // last time the heater was not at full power below the target
 
 // Records an abort for loop() to carry out (endCook(), then the status).
 void requestAbort(const char *reason)
@@ -77,7 +76,6 @@ void stopHeating()
 void endCook()
 {
   currentSmokerState.targetTemperature = 0;
-  currentSmokerState.cannotReachTarget = false;
   stopHeating();
   currentSmokerState.cookStarted = false;
   currentSmokerState.timerSet = false;
@@ -156,33 +154,6 @@ void readSensors()
   }
 }
 
-// Can't-reach-target warning (SPEC §3): the heater at full power with the cabinet
-// below the target, without a break, for CANNOT_REACH_TARGET_MS. Not an abort: the
-// cook continues. It clears when the cabinet reaches the target, the target
-// changes (setTargetTemperature()) or the cook ends (endCook()).
-void checkCannotReachTarget()
-{
-  bool belowTarget = currentSmokerState.temperature > NO_TEMPERATURE &&
-                     currentSmokerState.temperature < currentSmokerState.targetTemperature;
-
-  if (currentSmokerState.targetTemperature > 0 && belowTarget &&
-      currentSmokerState.dutyCycle >= CANNOT_REACH_TARGET_DUTY)
-  {
-    if (!currentSmokerState.cannotReachTarget && now - fullPowerSince >= CANNOT_REACH_TARGET_MS)
-    {
-      currentSmokerState.cannotReachTarget = true;
-      Serial.println("Can't reach the target: full power for 30 minutes");
-    }
-    return;
-  }
-
-  fullPowerSince = now;
-  if (currentSmokerState.temperature >= currentSmokerState.targetTemperature)
-  {
-    currentSmokerState.cannotReachTarget = false;
-  }
-}
-
 // D1 (blue), highest priority first: abort 4 Hz; no Wi-Fi a short flash every
 // 2 s; Wi-Fi without MQTT 1 Hz; on when Wi-Fi and MQTT are connected.
 void updateStatusLed()
@@ -244,12 +215,6 @@ void setTargetTemperature(const char *value)
   {
     currentSmokerState.cookStarted = true;
     currentSmokerState.cookStartTime = millis();
-  }
-  // A new target restarts the can't-reach-target wait
-  if (newTargetTemp != currentSmokerState.targetTemperature)
-  {
-    currentSmokerState.cannotReachTarget = false;
-    fullPowerSince = now; // commands run in loop(), after now is set
   }
   currentSmokerState.targetTemperature = newTargetTemp;
 }
@@ -463,7 +428,6 @@ void loop(void)
   if (now - lastSensorRead >= SENSOR_READ_INTERVAL_MS)
   {
     readSensors();
-    checkCannotReachTarget();
     lastSensorRead = now;
 
     // Save the cook to RTC memory each read (500 ms) so a watchdog, crash or OTA
