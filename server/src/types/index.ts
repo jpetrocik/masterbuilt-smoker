@@ -36,10 +36,10 @@ export interface SmokerTelemetryPayload {
   probe4Target: number; // 0 when unset
   probe4Alarm?: boolean;
   probe4Label: string;
-  // Auto-Hold; firmware without it doesn't send the optional ones
-  holdProbe?: number; // 0 off, 1..4
-  holdTemp?: number; // 0 off
-  holdActive?: boolean; // triggered: coasting or holding
+  // Auto-Hold
+  holdProbe: number; // 0 off, 1..4
+  holdTemp: number; // 0 off
+  holdActive: boolean; // triggered: coasting or holding
   holdCoasting: boolean; // active, the smoker target is below holdTemp so the meat cools; false while holding
   rssi?: number; // Wi-Fi signal, dBm
   ip?: string;

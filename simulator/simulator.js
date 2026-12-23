@@ -330,6 +330,16 @@ function clearHold() {
   state.hold = { probe: 0, temp: 0, active: false, coasting: false };
 }
 
+// Turns Auto-Hold off by command (holdProbe or holdTemp 0): a coasting hold leaves the
+// cabinet at the hold temperature, never at HOLD_COAST_FLOOR_TEMP with nothing watching the probe
+function turnOffHold() {
+  if (state.hold.coasting) {
+    state.targetTemperature = state.hold.temp;
+  }
+  clearHold();
+  console.log('Auto-Hold off');
+}
+
 // Probe and temperature set, not triggered yet
 function isHoldArmed() {
   return state.hold.probe >= 1 && state.hold.probe <= PROBE_COUNT &&
@@ -438,8 +448,7 @@ function setHoldProbe(value) {
   }
   const probe = parseWholeNumber(value);
   if (probe === 0) {
-    clearHold();
-    console.log('Auto-Hold off');
+    turnOffHold();
   } else if (probe !== null && probe >= 1 && probe <= PROBE_COUNT) {
     state.hold.probe = probe;
     console.log(`Set Auto-Hold probe: ${probe}`);
@@ -456,11 +465,10 @@ function setHoldTemp(value) {
   }
   const requestedTemp = parseTemperature(value);
   if (requestedTemp === 0) {
-    clearHold();
-    console.log('Auto-Hold off');
+    turnOffHold();
   } else if (requestedTemp !== null && requestedTemp >= HOLD_MIN_TEMP && requestedTemp <= MAX_TEMP) {
     state.hold.temp = requestedTemp;
-    if (state.hold.active && state.targetTemperature > 0) {
+    if (state.hold.active && state.hold.probe >= 1 && state.hold.probe <= PROBE_COUNT && state.targetTemperature > 0) {
       state.hold.coasting = state.hold.coasting && isProbeAboveCoastExit(state.probes[state.hold.probe - 1].current);
       state.targetTemperature = holdTarget();
     }

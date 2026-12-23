@@ -85,3 +85,8 @@ double hold_target(const HoldState &hold)
 {
   return hold.coasting ? HOLD_COAST_FLOOR_TEMP : hold.temp;
 }
+
+double hold_targetAfterTurnOff(const HoldState &hold, double cabinetTarget)
+{
+  return hold.coasting ? hold.temp : cabinetTarget;
+}

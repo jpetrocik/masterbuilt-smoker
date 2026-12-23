@@ -260,8 +260,9 @@ void setTargetTemperature(const char *value)
 }
 
 // holdProbe: see hold_setProbe(). Never starts a cook; a new probe while the
-// hold is active is stored and doesn't trigger again. Ignored while aborted (the
-// abort's endCook() already turned Auto-Hold off).
+// hold is active is stored and doesn't trigger again; 0 while coasting leaves the
+// cabinet at the hold temperature. Ignored while aborted (the abort's endCook()
+// already turned Auto-Hold off).
 void setHoldProbe(const char *value)
 {
   if (currentSmokerState.abort.active)
@@ -269,11 +270,18 @@ void setHoldProbe(const char *value)
     Serial.println("Aborted: unplug the smoker to clear");
     return;
   }
-  hold_setProbe(currentSmokerState.hold, value);
+  HoldState &hold = currentSmokerState.hold;
+  double targetAfterTurnOff = hold_targetAfterTurnOff(hold, currentSmokerState.targetTemperature);
+  hold_setProbe(hold, value);
+  if (hold.probe == 0)
+  {
+    currentSmokerState.targetTemperature = targetAfterTurnOff;
+  }
 }
 
 // holdTemp: see hold_setTemp(). Never starts a cook; while the hold is active a
-// new temperature can end its coast and moves the cabinet target. Ignored while aborted.
+// new temperature can end its coast and moves the cabinet target; 0 while
+// coasting leaves the cabinet at the hold temperature. Ignored while aborted.
 void setHoldTemp(const char *value)
 {
   if (currentSmokerState.abort.active)
@@ -282,7 +290,15 @@ void setHoldTemp(const char *value)
     return;
   }
   HoldState &hold = currentSmokerState.hold;
-  if (hold_setTemp(hold, value) && hold.active && currentSmokerState.targetTemperature > 0)
+  double targetAfterTurnOff = hold_targetAfterTurnOff(hold, currentSmokerState.targetTemperature);
+  if (!hold_setTemp(hold, value))
+  {
+    if (hold.temp == 0)
+    {
+      currentSmokerState.targetTemperature = targetAfterTurnOff;
+    }
+  }
+  else if (hold.active && hold.probe >= 1 && hold.probe <= PROBE_COUNT && currentSmokerState.targetTemperature > 0)
   {
     hold_updateCoast(hold, currentSmokerState.probe[hold.probe - 1]);
     currentSmokerState.targetTemperature = hold_target(hold);

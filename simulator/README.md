@@ -153,6 +153,7 @@ Auto-Hold: with `holdProbe` and `holdTemp` set, when that probe's alarm trips (a
 `holdCoasting` is `true` and the smoker target is 38 °C (100 °F), so the meat cools faster. Then it
 holds: `holdCoasting` turns `false` and the smoker target is `holdTemp`. An unplugged hold probe ends
 the coast; a `holdTemp` sent while coasting ends it when the probe is no longer above the new exit.
+Turning Auto-Hold off while coasting leaves the smoker target at `holdTemp`.
 A `targetTemp` sent while active turns Auto-Hold off; one sent while only armed keeps it. The end of
 the cook turns it off. Probes rise to one step (0.5 °C) past their target, so the alarm, and
 Auto-Hold, can trip.

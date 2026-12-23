@@ -53,4 +53,10 @@ void hold_updateCoast(HoldState &hold, double probeTemp);
 // The cabinet target of an active hold (°C).
 double hold_target(const HoldState &hold);
 
+// The cabinet target (°C) to keep once Auto-Hold is turned off (holdProbe or
+// holdTemp 0), from the current one: a coasting hold leaves the hold
+// temperature, never HOLD_COAST_FLOOR_TEMP with nothing watching the probe.
+// Call it before turning the hold off.
+double hold_targetAfterTurnOff(const HoldState &hold, double cabinetTarget);
+
 #endif // HOLD_H

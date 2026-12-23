@@ -192,12 +192,16 @@ export const useSmokerStore = create<SmokerState>((set, get) => ({
 
   setCookTimer: (totalSeconds: number) => set({ cookTimer: totalSeconds }),
 
-  // 0, 0 turns Auto-Hold off; the device keeps holdActive until its next status
+  // 0, 0 turns Auto-Hold off; the device keeps holdActive until its next status. Like the
+  // firmware, turning it off while coasting leaves the smoker target at the hold temperature.
   // A new temperature while holding also moves the smoker target; while coasting the
   // device decides whether the coast ends, and its next status says so
   setHold: (holdProbe: number, holdTemp: number) =>
     set(state => holdProbe === 0
-      ? { holdProbe: 0, holdTemp: 0, holdActive: false, holdCoasting: false }
+      ? {
+        holdProbe: 0, holdTemp: 0, holdActive: false, holdCoasting: false,
+        ...(state.holdCoasting ? { smokerTarget: state.holdTemp } : {}),
+      }
       : state.holdActive && !state.holdCoasting ? { holdProbe, holdTemp, smokerTarget: holdTemp } : { holdProbe, holdTemp }),
 
   setIsConnecting: (status: boolean) => set({ isConnecting: status }),

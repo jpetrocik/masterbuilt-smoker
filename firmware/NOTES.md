@@ -169,7 +169,8 @@ queue, so no command reaches them.
   hold probe's alarm triggers it (`holdActive`). While the hold probe is more than
   `HOLD_COAST_EXIT_MARGIN` above `holdTemp` it coasts (`holdCoasting`, `targetTemp`
   `HOLD_COAST_FLOOR_TEMP`), then it holds (`targetTemp` `holdTemp`); an unplugged hold probe ends
-  the coast, so the meat never cools unwatched. A new `holdTemp` while coasting can end the coast.
+  the coast, so the meat never cools unwatched. A new `holdTemp` while coasting can end the coast;
+  turning Auto-Hold off while coasting leaves `targetTemp` at `holdTemp`, never at the coast floor.
   A `targetTemp` while active turns Auto-Hold off, one while only armed keeps it; `endCook()`
   turns it off. It is per-cook state: kept in the RTC resume, never in NVS.
 - Auto-Hold coast-down: a 12-14 lb brisket (about 20 kJ/K) has about twice the thermal mass of the

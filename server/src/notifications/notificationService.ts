@@ -61,7 +61,7 @@ function evaluateAndSend(smokerTelemetryData: SmokerTelemetryData): void {
     const lock = getAndUpdateSmokerTemperatureNotificationLock(smokerId, smokerTarget);
     // An active Auto-Hold dropped the target below the cabinet: "Auto-Hold Active" says so,
     // and "Smoker Ready!" for the hold temperature would be misleading
-    if (holdActive === true) {
+    if (holdActive) {
       lock.notified = true;
     }
     if (!lock.notified && smokerTemperature !== null && smokerTemperature >= smokerTarget) {
@@ -93,8 +93,8 @@ function evaluateAndSend(smokerTelemetryData: SmokerTelemetryData): void {
   }
 
   // --- Check Auto-Hold ---
-  const holdActiveLock = getAndUpdateHoldActiveNotificationLock(smokerId, holdActive === true);
-  if (!holdActiveLock.notified && holdActive === true && holdProbe !== undefined && holdProbe >= 1 && holdProbe <= 4 && holdTemp !== undefined) {
+  const holdActiveLock = getAndUpdateHoldActiveNotificationLock(smokerId, holdActive);
+  if (!holdActiveLock.notified && holdActive && holdProbe >= 1 && holdProbe <= 4) {
     const tokens = getTokensForSmoker(smokerId);
     if (tokens.length > 0) {
       const probeTarget = smokerTelemetryData[`probe${holdProbe}Target` as keyof SmokerTelemetryData] as number;
