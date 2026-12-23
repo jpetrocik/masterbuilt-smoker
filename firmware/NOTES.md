@@ -166,10 +166,19 @@ queue, so no command reaches them.
 - `holdProbe` (`0`, `1`..`PROBE_COUNT`) and `holdTemp` (°C, `HOLD_MIN_TEMP`..`MAX_TEMP`) set
   Auto-Hold (`hold.cpp`); `0` in either turns it off, anything else that doesn't parse or is out of
   range is ignored, and both are ignored while aborted. They never start a cook. Once armed, the
-  hold probe's alarm drops `targetTemp` to `holdTemp` (`holdActive`). A `targetTemp` while holding
-  turns Auto-Hold off, one while only armed keeps it; `endCook()` turns it off. It is per-cook
-  state: kept in the RTC resume, never in NVS.
-- The worst-case status JSON is 757 bytes (measured with `measureJson`, ArduinoJson 7.4.1): four
+  hold probe's alarm triggers it (`holdActive`). While the hold probe is more than
+  `HOLD_COAST_EXIT_MARGIN` above `holdTemp` it coasts (`holdCoasting`, `targetTemp`
+  `HOLD_COAST_FLOOR_TEMP`), then it holds (`targetTemp` `holdTemp`); an unplugged hold probe ends
+  the coast, so the meat never cools unwatched. A new `holdTemp` while coasting can end the coast.
+  A `targetTemp` while active turns Auto-Hold off, one while only armed keeps it; `endCook()`
+  turns it off. It is per-cook state: kept in the RTC resume, never in NVS.
+- Auto-Hold coast-down: a 12-14 lb brisket (about 20 kJ/K) has about twice the thermal mass of the
+  cabinet with its water pan (9-13 kJ/K), so a cabinet held at `holdTemp` caps the meat's cooling at
+  a few degrees an hour, and the meat stays above 82 °C (180 °F) for hours. Coasting at 38 °C
+  (100 °F) about doubles the difference that cools it. The heat-up watch needs nothing for it:
+  while coasting the cabinet is above its target, so the watch is idle; when the coast ends, the
+  target rises to `holdTemp`, and the watch starts if the cabinet is far below it.
+- The worst-case status JSON is 778 bytes (measured with `measureJson`, ArduinoJson 7.4.1): four
   12-byte labels of `"` or `\` (escaped to two bytes each; other control characters are written
   as-is), abort, Auto-Hold and every number at its longest. It fits in the 1024-byte status and
   MQTT buffers.

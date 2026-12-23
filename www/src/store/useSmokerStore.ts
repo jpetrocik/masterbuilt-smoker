@@ -47,6 +47,7 @@ interface SmokerState {
   holdProbe: number; // 0 off, 1..4
   holdTemp: number; // 0 off
   holdActive: boolean;
+  holdCoasting: boolean; // active, cooling before holding
   historicalData: TelemetryData[];
   nextThreshold: number; // Timestamp for the next 1-minute threshold during downsampling
   isConnecting: boolean;
@@ -76,6 +77,7 @@ export const useSmokerStore = create<SmokerState>((set, get) => ({
   holdProbe: 0,
   holdTemp: 0,
   holdActive: false,
+  holdCoasting: false,
   historicalData: [],
   nextThreshold: 0,
   isConnecting: true,
@@ -100,6 +102,7 @@ export const useSmokerStore = create<SmokerState>((set, get) => ({
       holdProbe: data.holdProbe ?? state.holdProbe,
       holdTemp: data.holdTemp ?? state.holdTemp,
       holdActive: data.holdActive ?? state.holdActive,
+      holdCoasting: data.holdCoasting ?? state.holdCoasting,
     });
   },
 
@@ -167,7 +170,7 @@ export const useSmokerStore = create<SmokerState>((set, get) => ({
   // Like the firmware: turning off, or a target set by hand while holding, ends Auto-Hold
   setSmokerTarget: (target: number) =>
     set(state => target === 0 || state.holdActive
-      ? { smokerTarget: target, holdProbe: 0, holdTemp: 0, holdActive: false }
+      ? { smokerTarget: target, holdProbe: 0, holdTemp: 0, holdActive: false, holdCoasting: false }
       : { smokerTarget: target }),
 
   setProbeTarget: (probeNumber: ProbeNumber, target: number) => {
@@ -190,11 +193,12 @@ export const useSmokerStore = create<SmokerState>((set, get) => ({
   setCookTimer: (totalSeconds: number) => set({ cookTimer: totalSeconds }),
 
   // 0, 0 turns Auto-Hold off; the device keeps holdActive until its next status
-  // A new temperature while holding also moves the smoker target
+  // A new temperature while holding also moves the smoker target; while coasting the
+  // device decides whether the coast ends, and its next status says so
   setHold: (holdProbe: number, holdTemp: number) =>
     set(state => holdProbe === 0
-      ? { holdProbe: 0, holdTemp: 0, holdActive: false }
-      : state.holdActive ? { holdProbe, holdTemp, smokerTarget: holdTemp } : { holdProbe, holdTemp }),
+      ? { holdProbe: 0, holdTemp: 0, holdActive: false, holdCoasting: false }
+      : state.holdActive && !state.holdCoasting ? { holdProbe, holdTemp, smokerTarget: holdTemp } : { holdProbe, holdTemp }),
 
   setIsConnecting: (status: boolean) => set({ isConnecting: status }),
 }));

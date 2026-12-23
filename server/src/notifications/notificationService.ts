@@ -54,7 +54,7 @@ function sendTemperatureNotification(tokens: FcmToken[], title: string, bodyInUn
 }
 
 function evaluateAndSend(smokerTelemetryData: SmokerTelemetryData): void {
-  const { smokerId, smokerTemperature, smokerTarget, cookTimer, holdProbe, holdTemp, holdActive } = smokerTelemetryData;
+  const { smokerId, smokerTemperature, smokerTarget, cookTimer, holdProbe, holdTemp, holdActive, holdCoasting } = smokerTelemetryData;
 
   // --- Check Smoker Temperature ---
   if (smokerTarget > 0) {
@@ -101,7 +101,8 @@ function evaluateAndSend(smokerTelemetryData: SmokerTelemetryData): void {
       const probeLabel = smokerTelemetryData[`probe${holdProbe}Label` as keyof SmokerTelemetryData] as string;
       // The probe target can be cleared while holding (seen here after a server restart)
       const reached = (unit: TemperatureUnit): string => probeTarget > 0 ? formatTemperature(probeTarget, unit) : 'its target';
-      sendTemperatureNotification(tokens, 'Auto-Hold Active', unit => `${probeName(holdProbe, probeLabel)} reached ${reached(unit)}. Holding smoker at ${formatTemperature(holdTemp, unit)}.`);
+      const phase = holdCoasting ? 'Cooling down before holding' : 'Holding smoker';
+      sendTemperatureNotification(tokens, 'Auto-Hold Active', unit => `${probeName(holdProbe, probeLabel)} reached ${reached(unit)}. ${phase} at ${formatTemperature(holdTemp, unit)}.`);
       holdActiveLock.notified = true; // Mark as notified until the hold ends and triggers again
     }
   }

@@ -3,8 +3,11 @@
 
 #include <stdint.h>
 
-// Auto-Hold: once the chosen probe reaches its target, the cabinet target drops
-// to the hold temperature. Per-cook state (RAM and the RTC resume, never NVS).
+// Auto-Hold: once the chosen probe reaches its target, the cabinet target drops.
+// While the probe is more than HOLD_COAST_EXIT_MARGIN above the hold temperature
+// the hold coasts (cabinet target HOLD_COAST_FLOOR_TEMP, so the meat cools
+// faster), then it holds (cabinet target the hold temperature). Per-cook state
+// (RAM and the RTC resume, never NVS).
 // C library and config.h only, so it builds and is tested on the host
 // (pio test -e native).
 
@@ -12,7 +15,8 @@ struct HoldState
 {
   uint8_t probe = 0;   // 0 off, 1..PROBE_COUNT
   double temp = 0;     // °C; 0 off, HOLD_MIN_TEMP..MAX_TEMP
-  bool active = false; // triggered: the cabinet target is the hold temperature
+  bool active = false;   // triggered: coasting or holding
+  bool coasting = false; // active, cabinet target HOLD_COAST_FLOOR_TEMP; false while holding
 };
 
 // holdProbe: a whole number; 0 turns Auto-Hold off (hold_clear()),
@@ -36,5 +40,17 @@ bool hold_isArmed(const HoldState &hold);
 
 // True when an armed hold's probe is at its target.
 bool hold_shouldTrigger(const HoldState &hold, bool probeAtTarget);
+
+// Triggers the hold: it coasts while its probe (°C) is more than
+// HOLD_COAST_EXIT_MARGIN above the hold temperature, otherwise it holds.
+void hold_trigger(HoldState &hold, double probeTemp);
+
+// Ends a coast once its probe (°C) is at or below the hold temperature +
+// HOLD_COAST_EXIT_MARGIN, or unplugged (NO_TEMPERATURE: fail safe, the meat is
+// never left cooling unwatched). A hold that holds never coasts again.
+void hold_updateCoast(HoldState &hold, double probeTemp);
+
+// The cabinet target of an active hold (°C).
+double hold_target(const HoldState &hold);
 
 #endif // HOLD_H

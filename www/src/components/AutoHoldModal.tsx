@@ -19,13 +19,14 @@ interface AutoHoldModalProps {
   currentProbe: number; // 0 when off
   currentTemp: number; // whole display degrees
   isOn: boolean; // armed or active, so there is something to turn off
-  isActive: boolean; // holding: only the temperature can change
+  isActive: boolean; // coasting or holding: only the temperature can change
+  isCoasting: boolean; // active, cooling down before holding
   unit: TemperatureUnit;
   tempRange: TargetRange;
 }
 
 // Arms, edits or turns off Auto-Hold: once the chosen probe reaches its target the
-// smoker drops to the hold temperature.
+// smoker cools down, then holds at the hold temperature.
 export const AutoHoldModal = ({
   isOpen,
   onClose,
@@ -36,6 +37,7 @@ export const AutoHoldModal = ({
   currentTemp,
   isOn,
   isActive,
+  isCoasting,
   unit,
   tempRange,
 }: AutoHoldModalProps) => {
@@ -52,7 +54,7 @@ export const AutoHoldModal = ({
   if (!isOpen) return null;
 
   const selectedProbe = probes.find(probe => probe.probeNumber === holdProbe);
-  // While holding the probe has done its job: its target may since have been cleared
+  // While active the probe has done its job: its target may since have been cleared
   const canSave = isActive || (selectedProbe?.hasTarget ?? false);
 
   return (
@@ -62,12 +64,12 @@ export const AutoHoldModal = ({
           Auto-Hold
         </h3>
         <p className="text-sm text-gray-400 text-center mb-6">
-          When the probe reaches its target, the smoker drops to the hold temperature.
+          When the probe reaches its target, the smoker cools down, then holds at the hold temperature.
         </p>
 
         {isActive ? (
           <p className="mb-6 text-sm text-orange-400 text-center truncate">
-            Holding: {selectedProbe?.label} reached its target
+            {isCoasting ? 'Cooling down' : 'Holding'}: {selectedProbe?.label} reached its target
           </p>
         ) : (
           <>

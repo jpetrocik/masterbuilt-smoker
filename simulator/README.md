@@ -6,7 +6,8 @@ without hardware.
 ## Features
 
 - Simulates the cabinet and probe temperatures: the cabinet heats toward its target, the probes
-  rise slowly toward theirs and never pass the cabinet
+  rise slowly toward theirs and never pass the cabinet; above its target the cabinet cools toward
+  the room, and a probe above the cabinet cools toward it
 - MQTT presence with birth and Last Will and Testament (LWT) messages
 - Publishes retained telemetry to `smoker/<smokerId>/status` every 5 seconds
 - Accepts commands on `smoker/<smokerId>/set/<key>`, and on the legacy `smoker/<smokerId>/command`
@@ -35,7 +36,8 @@ Edit `config.json`:
   "abortReason": null,
   "abortAfterSeconds": 60,
   "cabinetSensorFaultAfterSeconds": null,
-  "heatWatchPeriodSeconds": 600
+  "heatWatchPeriodSeconds": 600,
+  "thermalSpeedup": 1
 }
 ```
 
@@ -72,6 +74,11 @@ Edit `config.json`:
   within each period, or the smoker aborts with `"heatingFailed"`. Set it shorter to test that abort
   quickly, with `maxCabinetTemp` more than 20 °C below the target; keep it above 60, because the
   simulated cabinet starts heating a minute after the cook starts
+- **thermalSpeedup**: speeds up the probes and the cooling (default 1, about real time; must be
+  above 0). At 1 a probe rises 0.5 °C every 3-5 minutes, the cabinet cools from 121 to 66 °C
+  (250 to 150 °F) in about 23 minutes, and a probe cools toward the cabinet about 14 times
+  slower. The cabinet heats 0.5 °C per `publishInterval` whatever the value. To run Auto-Hold
+  end to end in minutes, use a `thermalSpeedup` of 180 with a `publishInterval` of 1000
 
 Command-line overrides: `--smokerId <id>` and `--probes <0-4>`.
 
@@ -97,7 +104,7 @@ decimal digit (`107`, `107.2`).
 | `probeNTarget` (N = 1-4) | °C, at most 1 decimal | 23.9-107.2; `0` clears it; anything else is ignored |
 | `probeNLabel` (N = 1-4) | text | truncated to 12 bytes |
 | `holdProbe` | whole number | Auto-Hold probe 1-4; `0` turns Auto-Hold off; anything else is ignored; never starts a cook |
-| `holdTemp` | °C, at most 1 decimal | Auto-Hold temperature 60.0-135.0; `0` turns Auto-Hold off; anything else is ignored; while holding it also moves `targetTemp` |
+| `holdTemp` | °C, at most 1 decimal | Auto-Hold temperature 60.0-135.0; `0` turns Auto-Hold off; anything else is ignored; while active it can end the coast and moves `targetTemp` |
 | `kp`, `ki`, `kd` | decimal, not negative | stored and logged only: the simulation has no PID |
 
 Example: `mosquitto_pub -t smoker/test/set/targetTemp -m 107.2 -q 1`
@@ -125,6 +132,7 @@ other `setX` to `x` (`setProbe1Target=73.9` is `probe1Target`).
   "holdProbe": 1,
   "holdTemp": 65.6,
   "holdActive": false,
+  "holdCoasting": false,
   "abort": false,
   "bootReason": "powerOn",
   "resumed": false,
@@ -140,10 +148,14 @@ probe temperature of `null` means the probe is unplugged; a `smokerTemperature` 
 cabinet has no reading. `abort` is `true` after a safety abort,
 and `abortReason` (sent only then) says why; `resumed` is `true` when this boot resumed a cook.
 
-Auto-Hold: with `holdProbe` and `holdTemp` set, when that probe's alarm trips (above its target) the
-smoker target drops to `holdTemp` and `holdActive` turns `true`. A `targetTemp` sent while holding
-turns Auto-Hold off; one sent while only armed keeps it. The end of the cook turns it off. Probes rise
-to one step (0.5 °C) past their target, so the alarm, and Auto-Hold, can trip.
+Auto-Hold: with `holdProbe` and `holdTemp` set, when that probe's alarm trips (above its target)
+`holdActive` turns `true`. While the probe is more than 8.3 °C (15 °F) above `holdTemp` it coasts:
+`holdCoasting` is `true` and the smoker target is 38 °C (100 °F), so the meat cools faster. Then it
+holds: `holdCoasting` turns `false` and the smoker target is `holdTemp`. An unplugged hold probe ends
+the coast; a `holdTemp` sent while coasting ends it when the probe is no longer above the new exit.
+A `targetTemp` sent while active turns Auto-Hold off; one sent while only armed keeps it. The end of
+the cook turns it off. Probes rise to one step (0.5 °C) past their target, so the alarm, and
+Auto-Hold, can trip.
 
 ## MQTT Topics
 
