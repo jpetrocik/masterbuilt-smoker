@@ -99,14 +99,15 @@ export function disconnectMqtt(): void {
 /**
  * Publishes one setting to smoker/<smokerId>/set/<settingKey>, the payload being the plain value.
  * Commands are never retained.
+ * Returns true when the client was connected and the message was handed to it, false otherwise.
  */
-export function publishSetting(smokerId: string, settingKey: SmokerSettingKey, settingValue: string | number): void {
+export function publishSetting(smokerId: string, settingKey: SmokerSettingKey, settingValue: string | number): boolean {
   const topic = `smoker/${smokerId}/set/${settingKey}`;
   const payload = String(settingValue);
 
   if (!client || !client.connected) {
     console.error(`Cannot publish setting: MQTT client not connected. Topic: ${topic}, Payload: ${payload}`);
-    return;
+    return false;
   }
 
   client.publish(topic, payload, { qos: 1, retain: false }, (err) => {
@@ -116,4 +117,5 @@ export function publishSetting(smokerId: string, settingKey: SmokerSettingKey, s
       console.log(`Published setting to ${topic}: ${payload}`);
     }
   });
+  return true;
 }

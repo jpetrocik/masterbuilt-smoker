@@ -1,6 +1,19 @@
 // server/src/controllers/brisketRecipeController.ts
 import { Request, Response } from 'express';
-import { startBrisketRecipe, stopBrisketRecipe, getBrisketRecipeState } from '../brisket/brisketRecipeService';
+import {
+  startBrisketRecipe,
+  stopBrisketRecipe,
+  getBrisketRecipeState,
+  BrisketRecipeStartError,
+  BrisketRecipeStartFailure,
+} from '../brisket/brisketRecipeService';
+
+const START_FAILURE_STATUS: Record<BrisketRecipeStartFailure, number> = {
+  alreadyActive: 409,
+  unknownSmoker: 404,
+  smokerOffline: 503,
+  publishFailed: 503,
+};
 
 export function handleStartBrisketRecipe(req: Request, res: Response): void {
   const smokerId = Array.isArray(req.params.smokerId) ? req.params.smokerId[0] : req.params.smokerId;
@@ -14,6 +27,10 @@ export function handleStartBrisketRecipe(req: Request, res: Response): void {
     startBrisketRecipe(smokerId);
     res.status(200).json({ success: true, message: `Brisket recipe started for smoker ${smokerId}` });
   } catch (error) {
+    if (error instanceof BrisketRecipeStartError) {
+      res.status(START_FAILURE_STATUS[error.failure]).json({ error: error.message });
+      return;
+    }
     console.error('Failed to start brisket recipe:', error);
     res.status(500).json({ error: 'Failed to start brisket recipe' });
   }
