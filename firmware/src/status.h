@@ -5,7 +5,7 @@
 #include "config.h"
 #include "hold.h"
 
-// An abort and why. Reasons: "overTemperature", "cabinetSensor", "reference", "adc".
+// An abort and why. Reasons: "overTemperature", "cabinetSensor", "reference", "adc", "heatingFailed".
 struct AbortState
 {
   bool active = false; // clears only by power-cycling
