@@ -1,19 +1,19 @@
 #include "probetargets.h"
 
-bool probeTargets_allReached(const double targets[], const bool atTarget[], uint8_t count)
+bool probeTargets_reached(const double targets[], const bool atTarget[], uint8_t count, bool all)
 {
-  bool anyTarget = false;
+  bool anyReached = false;
   for (uint8_t i = 0; i < count; i++)
   {
     if (targets[i] <= 0)
     {
       continue;
     }
-    if (!atTarget[i])
+    if (!atTarget[i] && all)
     {
       return false;
     }
-    anyTarget = true;
+    anyReached |= atTarget[i];
   }
-  return anyTarget;
+  return anyReached;
 }

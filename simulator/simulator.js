@@ -334,7 +334,7 @@ function checkHold() {
   }
 }
 
-// As the firmware's checkProbeTargets(): the cook ends once every probe with a target
+// As the firmware's loop() (probeTargets_reached()): the cook ends once every probe with a target
 // is at it (its alarm). Not with Auto-Hold on: the hold probe triggers the hold instead.
 function checkProbeTargets() {
   if (state.abort.active || state.targetTemperature <= 0 || isHoldActive()) {
