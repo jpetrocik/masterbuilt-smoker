@@ -169,6 +169,9 @@ queue, so no command reaches them.
   hold probe's alarm drops `targetTemp` to `holdTemp` (`holdActive`). A `targetTemp` while holding
   turns Auto-Hold off, one while only armed keeps it; `endCook()` turns it off. It is per-cook
   state: kept in the RTC resume, never in NVS.
+- Probe targets end the cook: with Auto-Hold off, `endCook()` runs once every probe with a target
+  is at it (its alarm; `probetargets.cpp`). With Auto-Hold on (probe and temperature set, armed or
+  holding) it never ends on probe targets. Probe targets are kept.
 - The worst-case status JSON is 757 bytes (measured with `measureJson`, ArduinoJson 7.4.1): four
   12-byte labels of `"` or `\` (escaped to two bytes each; other control characters are written
   as-is), abort, Auto-Hold and every number at its longest. It fits in the 1024-byte status and

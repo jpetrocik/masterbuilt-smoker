@@ -152,6 +152,19 @@ void test_clear()
   TEST_ASSERT_FALSE(hold_isArmed(hold));
 }
 
+void test_is_on_armed_or_active()
+{
+  HoldState hold = armed(1, "65.6");
+  TEST_ASSERT_TRUE(hold_isOn(hold));
+  hold.active = true;
+  TEST_ASSERT_TRUE(hold_isOn(hold));
+  hold_setProbe(hold, "0");
+  TEST_ASSERT_FALSE(hold_isOn(hold));
+  HoldState probeOnly;
+  hold_setProbe(probeOnly, "1");
+  TEST_ASSERT_FALSE(hold_isOn(probeOnly));
+}
+
 int main()
 {
   UNITY_BEGIN();
@@ -166,5 +179,6 @@ int main()
   RUN_TEST(test_manual_target_while_armed_keeps_hold);
   RUN_TEST(test_manual_target_while_active_clears_hold);
   RUN_TEST(test_clear);
+  RUN_TEST(test_is_on_armed_or_active);
   return UNITY_END();
 }

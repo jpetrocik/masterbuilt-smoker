@@ -145,6 +145,9 @@ smoker target drops to `holdTemp` and `holdActive` turns `true`. A `targetTemp` 
 turns Auto-Hold off; one sent while only armed keeps it. The end of the cook turns it off. Probes rise
 to one step (0.5 °C) past their target, so the alarm, and Auto-Hold, can trip.
 
+Probe targets end the cook: with Auto-Hold off, the cook ends (`targetTemp` 0) once every probe with
+a target is above it. With Auto-Hold on (probe and temperature set) it never ends on probe targets.
+
 ## MQTT Topics
 
 | Topic | Direction | Description |

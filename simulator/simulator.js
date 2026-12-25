@@ -315,10 +315,15 @@ function clearHold() {
   state.hold = { probe: 0, temp: 0, active: false };
 }
 
+// Probe and temperature set: armed or active
+function isHoldOn() {
+  return state.hold.probe >= 1 && state.hold.probe <= PROBE_COUNT &&
+    state.hold.temp >= HOLD_MIN_TEMP && state.hold.temp <= MAX_TEMP;
+}
+
 // Probe and temperature set, not triggered yet
 function isHoldArmed() {
-  return state.hold.probe >= 1 && state.hold.probe <= PROBE_COUNT &&
-    state.hold.temp >= HOLD_MIN_TEMP && state.hold.temp <= MAX_TEMP && !state.hold.active;
+  return isHoldOn() && !state.hold.active;
 }
 
 // Auto-Hold trigger, as the firmware's checkHold(): the hold probe's alarm drops the
@@ -331,6 +336,19 @@ function checkHold() {
     state.hold.active = true;
     state.targetTemperature = state.hold.temp;
     console.log(`Auto-Hold: probe ${state.hold.probe} at target, holding at ${state.hold.temp}°C`);
+  }
+}
+
+// As the firmware's checkProbeTargets(): the cook ends once every probe with a target
+// is at it (its alarm). Not with Auto-Hold on: the hold probe triggers the hold instead.
+function checkProbeTargets() {
+  if (state.abort.active || state.targetTemperature <= 0 || isHoldOn()) {
+    return;
+  }
+  const withTarget = state.probes.filter((probe) => probe.target > 0);
+  if (withTarget.length > 0 && withTarget.every((probe) => probe.alarm)) {
+    console.log('Probes at target, ending the cook');
+    endCook();
   }
 }
 
@@ -596,6 +614,7 @@ function simulate() {
   }
 
   checkHold();
+  checkProbeTargets();
 }
 
 function localIpAddress() {
