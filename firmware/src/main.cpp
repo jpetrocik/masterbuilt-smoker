@@ -506,7 +506,9 @@ void loop(void)
     readSensors();
     lastSensorRead = now;
 
-    if (!pendingAbort.active && !currentSmokerState.abort.active)
+    // Only during a cook, and not while aborted or with an abort found by this read
+    // pending (the first fault gives the reason)
+    if (!pendingAbort.active && !currentSmokerState.abort.active && currentSmokerState.targetTemperature > 0)
     {
       if (hold_loop(&currentSmokerState))
       {
@@ -516,28 +518,24 @@ void loop(void)
 
       // The cook ends once every probe with a target is at it (its probe alarm). Not
       // with Auto-Hold on: the hold probe triggers the hold instead (hold_loop()).
-      if (currentSmokerState.targetTemperature > 0 && !hold_isActive(currentSmokerState.hold) &&
+      if (!hold_isActive(currentSmokerState.hold) &&
           probeTargets_reached(currentSmokerState.targetProbe, currentSmokerState.alarmProbe, PROBE_COUNT))
       {
         Serial.println("Probes at target, ending the cook");
         endCook();
       }
-
-      // The cabinet must keep rising while it is WATCH_DOG_TEMP_MARGIN below the target (heatwatch.h)
-      // Not after a fault this read: the first fault gives the reason.
-      // Save the cook to RTC memory each read (500 ms) so a watchdog, crash or OTA
-      // reset can resume it (review S1), never after an abort is requested.
-      if (currentSmokerState.targetTemperature > 0)
+      // Otherwise the cabinet must keep rising while it is WATCH_DOG_TEMP_MARGIN below
+      // the target (heatwatch.h)
+      else if (heatwatch_update(heatWatch, currentSmokerState.temperature, currentSmokerState.targetTemperature, now))
       {
-        if (heatwatch_update(heatWatch, currentSmokerState.temperature, currentSmokerState.targetTemperature, now))
-        {
-          Serial.println("Cabinet not heating, aborting!");
-          requestAbort("heatingFailed");
-        }
-        else
-        {
-          resume_save(&currentSmokerState, now);
-        }
+        Serial.println("Cabinet not heating, aborting!");
+        requestAbort("heatingFailed");
+      }
+      // Still cooking and no abort requested: save the cook to RTC memory each read
+      // (500 ms) so a watchdog, crash or OTA reset can resume it (review S1)
+      else
+      {
+        resume_save(&currentSmokerState, now);
       }
     }
   }
