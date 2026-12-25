@@ -179,6 +179,9 @@ queue, so no command reaches them.
   (100 °F) about doubles the difference that cools it. The heat-up watch needs nothing for it:
   while coasting the cabinet is above its target, so the watch is idle; when the coast ends, the
   target rises to `holdTemp`, and the watch starts if the cabinet is far below it.
+- Probe targets end the cook: with Auto-Hold off, `endCook()` runs once every probe with a target
+  is at it (its alarm; `probetargets.cpp`). With Auto-Hold on (probe and temperature set, armed,
+  coasting or holding) it never ends on probe targets. Probe targets are kept.
 - The worst-case status JSON is 778 bytes (measured with `measureJson`, ArduinoJson 7.4.1): four
   12-byte labels of `"` or `\` (escaped to two bytes each; other control characters are written
   as-is), abort, Auto-Hold and every number at its longest. It fits in the 1024-byte status and

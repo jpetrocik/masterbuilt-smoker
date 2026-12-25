@@ -15,6 +15,7 @@
 #include "parse.h"
 #include "heatwatch.h"
 #include "hold.h"
+#include "probetargets.h"
 
 #ifdef MQTT_ENABLED
 #include "mqtt.h"
@@ -215,6 +216,23 @@ void checkHold()
   if (hold.active)
   {
     currentSmokerState.targetTemperature = hold_target(hold);
+  }
+}
+
+// The cook ends once every probe with a target is at it (its probe alarm). Not
+// with Auto-Hold on: the hold probe triggers the hold instead (checkHold()).
+void checkProbeTargets()
+{
+  // pendingAbort: an abort found by this sensor read, carried out later in loop()
+  if (currentSmokerState.abort.active || pendingAbort.active || currentSmokerState.targetTemperature <= 0 ||
+      hold_isOn(currentSmokerState.hold))
+  {
+    return;
+  }
+  if (probeTargets_allReached(currentSmokerState.targetProbe, currentSmokerState.alarmProbe, PROBE_COUNT))
+  {
+    Serial.println("Probes at target, ending the cook");
+    endCook();
   }
 }
 
@@ -550,6 +568,7 @@ void loop(void)
   {
     readSensors();
     checkHold();
+    checkProbeTargets();
     lastSensorRead = now;
 
     // The cabinet must keep rising while it is far below the target (heatwatch.h)

@@ -289,6 +289,21 @@ void test_heat_watch_through_coast()
   TEST_ASSERT_TRUE(watch.watching);
 }
 
+void test_is_on_armed_or_active()
+{
+  HoldState hold = armed(1, "65.6");
+  TEST_ASSERT_TRUE(hold_isOn(hold));
+  hold_trigger(hold, 95.0); // coasting
+  TEST_ASSERT_TRUE(hold_isOn(hold));
+  hold_updateCoast(hold, 70.0); // holding
+  TEST_ASSERT_TRUE(hold_isOn(hold));
+  hold_setProbe(hold, "0");
+  TEST_ASSERT_FALSE(hold_isOn(hold));
+  HoldState probeOnly;
+  hold_setProbe(probeOnly, "1");
+  TEST_ASSERT_FALSE(hold_isOn(probeOnly));
+}
+
 int main()
 {
   UNITY_BEGIN();
@@ -313,5 +328,6 @@ int main()
   RUN_TEST(test_heat_watch_through_coast);
   RUN_TEST(test_turn_off_while_coasting_keeps_hold_temp);
   RUN_TEST(test_turn_off_not_coasting_keeps_target);
+  RUN_TEST(test_is_on_armed_or_active);
   return UNITY_END();
 }

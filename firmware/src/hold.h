@@ -35,6 +35,9 @@ void hold_clear(HoldState &hold);
 // (hold_clear()); an armed hold that has not triggered is kept.
 void hold_clearIfActive(HoldState &hold);
 
+// Probe and temperature set: armed or active.
+bool hold_isOn(const HoldState &hold);
+
 // Probe and temperature set, not triggered yet.
 bool hold_isArmed(const HoldState &hold);
 
