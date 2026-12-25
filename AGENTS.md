@@ -161,6 +161,9 @@ There are no automated tests for the server, frontend or simulator: test through
 Firmware, boards, server and app are versioned separately, with semver. There are no version bumps
 before a first release; the rules below apply from then on.
 
+**Unreleased work:** until a release, nothing in development is in use. Remove or change a field
+everywhere at once; no compatibility code between in-development versions.
+
 - **Boards:** the major version changes only when firmware has to change (pins, dividers, supply).
   Minor: electrical changes firmware doesn't notice. Patch: silkscreen or layout only. The version is
   in the KiCad title block and on the silkscreen.
@@ -175,10 +178,10 @@ before a first release; the rules below apply from then on.
 
 - `main` is the only long-lived branch.
 - An issue first. It describes the problem, not the solution, unless a decision is already made.
-- Then a branch `<issue#>-<topic>` from `main` (no area prefix), and a PR that closes the issue. One
-  issue per PR. PRs merge by squash.
 - **Design:** before implementing, the design goes on the issue as a comment: what changes, where,
   and the checks. A decision the issue leaves open goes to the repository owner first.
+- Then a branch `<issue#>-<topic>` from `main` (no area prefix), and a PR that closes the issue. One
+  issue per PR. PRs merge by squash.
 - **Implement:** one agent per branch implements the design. If something doesn't fit the code, it
   picks the simplest fix that keeps the design's intent and says so in the PR.
 - **PR description:** starts with "Closes #N", then a short list of what changed, the checks run with
@@ -188,8 +191,6 @@ before a first release; the rules below apply from then on.
   what changed) and replies with its reasoning where it doesn't. Then the reviewer re-reviews. At
   most 3 rounds; then stop and wait for the owner.
 - **Merge:** the owner merges. Agents don't merge PRs unless asked to.
-- **Unreleased work:** until a release, nothing in development is in use. Remove or change a field
-  everywhere at once; no compatibility code between in-development versions.
 - A PR that depends on another: label it `depends on PR`, write "Depends on #N" in the description and
   target the other PR's branch. Once that one merges, retarget the dependent PR to `main` before
   merging it.
