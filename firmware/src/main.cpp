@@ -14,6 +14,8 @@
 #include "settings.h"
 #include "parse.h"
 #include "heatwatch.h"
+#include "hold.h"
+#include "probetargets.h"
 
 #ifdef MQTT_ENABLED
 #include "mqtt.h"
@@ -82,6 +84,7 @@ void endCook()
   currentSmokerState.cookStarted = false;
   currentSmokerState.timerSet = false;
   heatwatch_stop(heatWatch);
+  hold_clear(currentSmokerState.hold);
   resume_clear();
 }
 
@@ -219,7 +222,42 @@ void setTargetTemperature(const char *value)
     currentSmokerState.cookStarted = true;
     currentSmokerState.cookStartTime = millis();
   }
+  // A target set by hand takes back control from a triggered hold; one still
+  // waiting for its probe is kept
+  if (hold_isTriggered(currentSmokerState.hold))
+  {
+    hold_clear(currentSmokerState.hold);
+  }
   currentSmokerState.targetTemperature = newTargetTemp;
+}
+
+// holdProbe: see hold_setProbe(). Never starts a cook; a new probe while the
+// hold is triggered is stored and doesn't trigger again. Ignored while aborted (the
+// abort's endCook() already turned Auto-Hold off).
+void setHoldProbe(const char *value)
+{
+  if (currentSmokerState.abort.active)
+  {
+    Serial.println("Aborted: unplug the smoker to clear");
+    return;
+  }
+  hold_setProbe(currentSmokerState.hold, value);
+}
+
+// holdTemp: see hold_setTemp(). Never starts a cook; while the hold is triggered a
+// new temperature also moves the cabinet target to it. Ignored while aborted.
+void setHoldTemp(const char *value)
+{
+  if (currentSmokerState.abort.active)
+  {
+    Serial.println("Aborted: unplug the smoker to clear");
+    return;
+  }
+  HoldState &hold = currentSmokerState.hold;
+  if (hold_setTemp(hold, value) && hold_isTriggered(hold) && currentSmokerState.targetTemperature > 0)
+  {
+    currentSmokerState.targetTemperature = hold.temp;
+  }
 }
 
 // cookTime: whole minutes from now; 0 ends the cook at once (unchanged
@@ -333,6 +371,14 @@ void handleCommand(const Command &command)
   else if (probe >= 0 && strcmp(&key[6], "Label") == 0)
   {
     setProbeLabel(probe, value);
+  }
+  else if (strcmp(key, "holdProbe") == 0)
+  {
+    setHoldProbe(value);
+  }
+  else if (strcmp(key, "holdTemp") == 0)
+  {
+    setHoldTemp(value);
   }
   else if (strcmp(key, "kp") == 0)
   {
@@ -460,22 +506,37 @@ void loop(void)
     readSensors();
     lastSensorRead = now;
 
-    // The cabinet must keep rising while it is far below the target (heatwatch.h)
-    // Not after a fault this read: the first fault gives the reason
-    if (!currentSmokerState.abort.active && !pendingAbort.active && currentSmokerState.targetTemperature > 0 &&
-        heatwatch_update(heatWatch, currentSmokerState.temperature, currentSmokerState.targetTemperature, now))
+    // Only during a cook, and not while aborted or with an abort found by this read
+    // pending (the first fault gives the reason)
+    if (!pendingAbort.active && !currentSmokerState.abort.active && currentSmokerState.targetTemperature > 0)
     {
-      Serial.println("Cabinet not heating, aborting!");
-      requestAbort("heatingFailed");
-    }
+      if (hold_loop(&currentSmokerState))
+      {
+        Serial.printf("Auto-Hold: probe %d at target, holding at %.1f\n", currentSmokerState.hold.probe,
+                      currentSmokerState.hold.temp);
+      }
 
-    // Save the cook to RTC memory each read (500 ms) so a watchdog, crash or OTA
-    // reset can resume it (review S1). It only uses this block for its timing.
-    // Never while aborted or with an abort pending (endCook() clears it right
-    // after), so a reset can't resume heating.
-    if (!currentSmokerState.abort.active && !pendingAbort.active && currentSmokerState.targetTemperature > 0)
-    {
-      resume_save(&currentSmokerState, now);
+      // The cook ends once every probe with a target is at it (its probe alarm). Not
+      // with Auto-Hold on: the hold probe triggers the hold instead (hold_loop()).
+      if (!hold_isActive(currentSmokerState.hold) &&
+          probeTargets_reached(currentSmokerState.targetProbe, currentSmokerState.alarmProbe, PROBE_COUNT))
+      {
+        Serial.println("Probes at target, ending the cook");
+        endCook();
+      }
+      // Otherwise the cabinet must keep rising while it is WATCH_DOG_TEMP_MARGIN below
+      // the target (heatwatch.h)
+      else if (heatwatch_update(heatWatch, currentSmokerState.temperature, currentSmokerState.targetTemperature, now))
+      {
+        Serial.println("Cabinet not heating, aborting!");
+        requestAbort("heatingFailed");
+      }
+      // Still cooking and no abort requested: save the cook to RTC memory each read
+      // (500 ms) so a watchdog, crash or OTA reset can resume it (review S1)
+      else
+      {
+        resume_save(&currentSmokerState, now);
+      }
     }
   }
 

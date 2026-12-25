@@ -89,6 +89,7 @@ static_assert(INPUT_REFERENCE == 0, "the +3V3 reference must be the first input"
 #define MIN_TEMP 23.9  // 75 F, lowest accepted cabinet target
 #define MAX_TEMP 135.0 // 275 F, highest accepted cabinet target
 #define ABORT_TEMP 175.0
+#define HOLD_MIN_TEMP 60.0  // 140 F, lowest Auto-Hold temperature (food safety; 0 turns it off)
 #define MIN_PROBE_TARGET 23.9  // 75 F, lowest accepted probe target (0 clears it)
 #define MAX_PROBE_TARGET 107.2 // 225 F, highest accepted probe target
 #define NO_TEMPERATURE -1000.0 // no reading: cabinet before the first one, probe unplugged (below absolute zero)

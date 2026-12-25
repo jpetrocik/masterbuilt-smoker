@@ -50,6 +50,7 @@ const MIN_TEMP = 23.9; // 75 F, lowest accepted cabinet target
 const MAX_TEMP = 135.0; // 275 F, highest accepted cabinet target
 const MIN_PROBE_TARGET = 23.9; // 75 F
 const MAX_PROBE_TARGET = 107.2; // 225 F
+const HOLD_MIN_TEMP = 60.0; // 140 F, lowest Auto-Hold temperature
 const SENSOR_READ_INTERVAL_MS = 500;
 const SENSOR_ERROR_LIMIT = 3; // bad samples in a row before an input is open or failed
 const PROBE_LABEL_LENGTH = 12; // bytes
@@ -148,6 +149,7 @@ const state = {
   timerStart: 0,
   timerDurationMs: 0,
   dutyCycle: 0,
+  hold: { probe: 0, temp: 0, triggered: false }, // Auto-Hold; probe 0 / temp 0: off
   smokerNextIncrementTime: 0,
   tuning: { kp: null, ki: null, kd: null },
   abort: { active: false, reason: '' }, // clears only by restarting the simulator (power-cycling)
@@ -306,6 +308,43 @@ function endCook() {
   state.cookStarted = false;
   state.timerSet = false;
   state.heatWatch.watching = false;
+  clearHold();
+}
+
+function clearHold() {
+  state.hold = { probe: 0, temp: 0, triggered: false };
+}
+
+// Probe and temperature set: waiting for the probe or holding (holdActive)
+function isHoldActive() {
+  return state.hold.probe >= 1 && state.hold.probe <= PROBE_COUNT &&
+    state.hold.temp >= HOLD_MIN_TEMP && state.hold.temp <= MAX_TEMP;
+}
+
+// Auto-Hold trigger, as the firmware's hold_loop(): the hold probe's alarm drops the
+// cabinet target to the hold temperature; the cook time and timer keep running
+function checkHold() {
+  if (state.abort.active || state.targetTemperature <= 0 || !isHoldActive() || state.hold.triggered) {
+    return;
+  }
+  if (state.probes[state.hold.probe - 1].alarm) {
+    state.hold.triggered = true;
+    state.targetTemperature = state.hold.temp;
+    console.log(`Auto-Hold: probe ${state.hold.probe} at target, holding at ${state.hold.temp}°C`);
+  }
+}
+
+// As the firmware's loop() (probeTargets_reached()): the cook ends once every probe with a target
+// is at it (its alarm). Not with Auto-Hold on: the hold probe triggers the hold instead.
+function checkProbeTargets() {
+  if (state.abort.active || state.targetTemperature <= 0 || isHoldActive()) {
+    return;
+  }
+  const withTarget = state.probes.filter((probe) => probe.target > 0);
+  if (withTarget.length > 0 && withTarget.every((probe) => probe.alarm)) {
+    console.log('Probes at target, ending the cook');
+    endCook();
+  }
 }
 
 // One cabinet reading of a running cook (°C), like the firmware's heatwatch_update():
@@ -358,8 +397,51 @@ function setTargetTemperature(value) {
     state.smokerNextIncrementTime = now + 60 * 1000;
     console.log('Smoker turned ON');
   }
+  // A target set by hand takes back control from a triggered hold; one still waiting is kept
+  if (state.hold.triggered) {
+    clearHold();
+    console.log('Auto-Hold off: target set by hand');
+  }
   state.targetTemperature = requestedTemp;
   console.log(`Set smoker target temperature: ${requestedTemp}°C`);
+}
+
+// holdProbe: 0 turns Auto-Hold off, 1..PROBE_COUNT is stored, anything else is ignored.
+// Never starts a cook; a new probe while active is stored and doesn't trigger again.
+// Ignored while aborted (the abort's endCook() already turned Auto-Hold off).
+function setHoldProbe(value) {
+  if (state.abort.active) {
+    console.log('Aborted: restart the simulator to clear');
+    return;
+  }
+  const probe = parseWholeNumber(value);
+  if (probe === 0) {
+    clearHold();
+    console.log('Auto-Hold off');
+  } else if (probe !== null && probe >= 1 && probe <= PROBE_COUNT) {
+    state.hold.probe = probe;
+    console.log(`Set Auto-Hold probe: ${probe}`);
+  }
+}
+
+// holdTemp (°C): 0 turns Auto-Hold off, HOLD_MIN_TEMP..MAX_TEMP is stored, anything else
+// is ignored. Never starts a cook; while active it also moves the cabinet target. Ignored while aborted.
+function setHoldTemp(value) {
+  if (state.abort.active) {
+    console.log('Aborted: restart the simulator to clear');
+    return;
+  }
+  const requestedTemp = parseTemperature(value);
+  if (requestedTemp === 0) {
+    clearHold();
+    console.log('Auto-Hold off');
+  } else if (requestedTemp !== null && requestedTemp >= HOLD_MIN_TEMP && requestedTemp <= MAX_TEMP) {
+    state.hold.temp = requestedTemp;
+    if (state.hold.triggered && state.targetTemperature > 0) {
+      state.targetTemperature = requestedTemp;
+    }
+    console.log(`Set Auto-Hold temperature: ${requestedTemp}°C`);
+  }
 }
 
 // cookTime: whole minutes from now; 0 ends the cook; negative counts as 0
@@ -420,6 +502,10 @@ function handleCommand(key, value) {
     setProbeTarget(parseInt(probeMatch[1], 10) - 1, value);
   } else if (probeMatch && probeMatch[2] === 'Label') {
     setProbeLabel(parseInt(probeMatch[1], 10) - 1, value);
+  } else if (key === 'holdProbe') {
+    setHoldProbe(value);
+  } else if (key === 'holdTemp') {
+    setHoldTemp(value);
   } else if (key === 'kp' || key === 'ki' || key === 'kd') {
     setTuning(key, value);
   } else {
@@ -493,13 +579,14 @@ function simulate() {
     const tempDiff = state.targetTemperature - state.temperature;
     state.dutyCycle = atCeilingBelowTarget ? 1 : Math.max(0, Math.min(1, 0.5 + tempDiff * DUTY_PER_DEGREE_C));
 
-    // Probes rise slowly toward their target, never past the cabinet
+    // Probes rise slowly to one step past their target, so the probe alarm trips,
+    // never past the cabinet
     for (const probe of state.probes) {
       if (probe.current === null) {
         continue;
       }
-      if (probe.current < state.temperature && probe.current < probe.target && now >= probe.nextIncrementTime) {
-        probe.current = Math.min(probe.target, state.temperature, probe.current + TEMPERATURE_STEP);
+      if (probe.current < state.temperature && probe.current <= probe.target && now >= probe.nextIncrementTime) {
+        probe.current = Math.min(probe.target + TEMPERATURE_STEP, state.temperature, probe.current + TEMPERATURE_STEP);
         probe.nextIncrementTime = now + (Math.floor(Math.random() * 3) + 3) * 60 * 1000; // 3-5 minutes
       } else if (probe.current > state.temperature) {
         probe.current = state.temperature;
@@ -520,6 +607,9 @@ function simulate() {
   for (const probe of state.probes) {
     probe.alarm = probe.current !== null && probe.target > 0 && probe.current > probe.target;
   }
+
+  checkHold();
+  checkProbeTargets();
 }
 
 function localIpAddress() {
@@ -556,6 +646,12 @@ function buildPayload() {
     payload[`probe${probeNum}Alarm`] = probe.alarm;
     payload[`probe${probeNum}Label`] = probe.label;
   });
+
+  // Auto-Hold: 0 when off
+  payload.holdProbe = state.hold.probe;
+  payload.holdTemp = state.hold.temp;
+  payload.holdActive = isHoldActive();
+  payload.holdTriggered = state.hold.triggered;
 
   // abortReason only while aborted
   payload.abort = state.abort.active;

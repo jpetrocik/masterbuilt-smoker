@@ -23,6 +23,7 @@ export const formatTarget = (celsius: number, unit: TemperatureUnit): string =>
 // Where the target modal opens when the target is unset, in display degrees.
 export const DEFAULT_SMOKER_TARGET: Record<TemperatureUnit, number> = { F: 225, C: 107 };
 export const DEFAULT_PROBE_TARGET: Record<TemperatureUnit, number> = { F: 150, C: 65 };
+export const DEFAULT_HOLD_TEMP: Record<TemperatureUnit, number> = { F: 150, C: 65 };
 
 export interface TargetRange {
   min: number;
@@ -30,12 +31,19 @@ export interface TargetRange {
 }
 
 // The whole display degrees inside the firmware's accepted °C targets (firmware/src/config.h:
-// MIN_TEMP..MAX_TEMP 23.9..135.0, MIN_PROBE_TARGET..MAX_PROBE_TARGET 23.9..107.2). Keep in step
+// MIN_TEMP..MAX_TEMP 23.9..135.0, MIN_PROBE_TARGET..MAX_PROBE_TARGET 23.9..107.2,
+// HOLD_MIN_TEMP..MAX_TEMP 60.0..135.0). Keep in step
 // with config.h by hand. 0 is accepted on top of each range and means off (smoker) or no
 // target (probe).
 export const SMOKER_TARGET_RANGE: Record<TemperatureUnit, TargetRange> = {
   F: { min: 75, max: 275 },
   C: { min: 24, max: 135 },
+};
+
+// Auto-Hold: 0 turns it off, but the modal has its own Turn off button, so the range has no 0.
+export const HOLD_TEMP_RANGE: Record<TemperatureUnit, TargetRange> = {
+  F: { min: 140, max: 275 },
+  C: { min: 60, max: 135 },
 };
 
 export const PROBE_TARGET_RANGE: Record<TemperatureUnit, TargetRange> = {

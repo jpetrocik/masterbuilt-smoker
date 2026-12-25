@@ -1,8 +1,8 @@
 #ifndef STATUS_H
 #define STATUS_H
 
-#include <Arduino.h>
 #include "config.h"
+#include "hold.h"
 
 // An abort and why. Reasons: "overTemperature", "cabinetSensor", "reference", "adc", "heatingFailed".
 struct AbortState
@@ -33,6 +33,8 @@ struct status_state
   unsigned long timerDuration = 0;
 
   double dutyCycle = 0;
+
+  HoldState hold; // Auto-Hold (hold.h)
 
   AbortState abort;
   const char *bootReason = "";
