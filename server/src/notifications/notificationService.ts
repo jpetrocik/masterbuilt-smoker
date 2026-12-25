@@ -54,14 +54,14 @@ function sendTemperatureNotification(tokens: FcmToken[], title: string, bodyInUn
 }
 
 function evaluateAndSend(smokerTelemetryData: SmokerTelemetryData): void {
-  const { smokerId, smokerTemperature, smokerTarget, cookTimer, holdProbe, holdTemp, holdActive } = smokerTelemetryData;
+  const { smokerId, smokerTemperature, smokerTarget, cookTimer, holdProbe, holdTemp, holdActive, holdCoasting } = smokerTelemetryData;
 
   // --- Check Smoker Temperature ---
   if (smokerTarget > 0) {
     const lock = getAndUpdateSmokerTemperatureNotificationLock(smokerId, smokerTarget);
     // An active Auto-Hold dropped the target below the cabinet: "Auto-Hold Active" says so,
     // and "Smoker Ready!" for the hold temperature would be misleading
-    if (holdActive === true) {
+    if (holdActive) {
       lock.notified = true;
     }
     if (!lock.notified && smokerTemperature !== null && smokerTemperature >= smokerTarget) {
@@ -93,15 +93,16 @@ function evaluateAndSend(smokerTelemetryData: SmokerTelemetryData): void {
   }
 
   // --- Check Auto-Hold ---
-  const holdActiveLock = getAndUpdateHoldActiveNotificationLock(smokerId, holdActive === true);
-  if (!holdActiveLock.notified && holdActive === true && holdProbe !== undefined && holdProbe >= 1 && holdProbe <= 4 && holdTemp !== undefined) {
+  const holdActiveLock = getAndUpdateHoldActiveNotificationLock(smokerId, holdActive);
+  if (!holdActiveLock.notified && holdActive && holdProbe >= 1 && holdProbe <= 4) {
     const tokens = getTokensForSmoker(smokerId);
     if (tokens.length > 0) {
       const probeTarget = smokerTelemetryData[`probe${holdProbe}Target` as keyof SmokerTelemetryData] as number;
       const probeLabel = smokerTelemetryData[`probe${holdProbe}Label` as keyof SmokerTelemetryData] as string;
       // The probe target can be cleared while holding (seen here after a server restart)
       const reached = (unit: TemperatureUnit): string => probeTarget > 0 ? formatTemperature(probeTarget, unit) : 'its target';
-      sendTemperatureNotification(tokens, 'Auto-Hold Active', unit => `${probeName(holdProbe, probeLabel)} reached ${reached(unit)}. Holding smoker at ${formatTemperature(holdTemp, unit)}.`);
+      const phase = holdCoasting ? 'Cooling down before holding' : 'Holding smoker';
+      sendTemperatureNotification(tokens, 'Auto-Hold Active', unit => `${probeName(holdProbe, probeLabel)} reached ${reached(unit)}. ${phase} at ${formatTemperature(holdTemp, unit)}.`);
       holdActiveLock.notified = true; // Mark as notified until the hold ends and triggers again
     }
   }

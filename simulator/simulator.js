@@ -51,6 +51,8 @@ const MAX_TEMP = 135.0; // 275 F, highest accepted cabinet target
 const MIN_PROBE_TARGET = 23.9; // 75 F
 const MAX_PROBE_TARGET = 107.2; // 225 F
 const HOLD_MIN_TEMP = 60.0; // 140 F, lowest Auto-Hold temperature
+const HOLD_COAST_FLOOR_TEMP = 38.0; // 100 F, cabinet target while Auto-Hold coasts
+const HOLD_COAST_EXIT_MARGIN = 8.3; // 15 F, coasting ends at the hold temperature + this
 const SENSOR_READ_INTERVAL_MS = 500;
 const SENSOR_ERROR_LIMIT = 3; // bad samples in a row before an input is open or failed
 const PROBE_LABEL_LENGTH = 12; // bytes
@@ -101,6 +103,13 @@ if (!isNonNegativeNumber(heatWatchPeriodSeconds) || heatWatchPeriodSeconds === 0
   console.warn(`Invalid heatWatchPeriodSeconds "${heatWatchPeriodSeconds}", using 600.`);
   heatWatchPeriodSeconds = 600;
 }
+// Speeds up the probes and the cooling (the cabinet heats at its own fixed rate);
+// 1 is about real time, 60 makes an hour of it take a minute
+let thermalSpeedup = config.thermalSpeedup ?? 1;
+if (!isNonNegativeNumber(thermalSpeedup) || thermalSpeedup === 0) {
+  console.warn(`Invalid thermalSpeedup "${thermalSpeedup}", using 1.`);
+  thermalSpeedup = 1;
+}
 const startTime = Date.now();
 
 // MQTT Topics
@@ -113,6 +122,11 @@ const setTopic = `${setTopicPrefix}+`;
 const AMBIENT = MIN_TEMP;
 const TEMPERATURE_STEP = 0.5; // °C per increment, about 1 °F
 const DUTY_PER_DEGREE_C = 0.09; // duty cycle per °C below target, 0.05 per °F
+// Cooling time constants at a thermalSpeedup of 1 (firmware/NOTES.md, Auto-Hold coast-down):
+// the cabinet cools 121 -> 66 °C (250 -> 150 °F) in about 23 minutes, a 12-14 lb brisket in it
+// toward the cabinet about 14 times slower
+const CABINET_COOLING_MINUTES = 27;
+const PROBE_COOLING_MINUTES = 372;
 
 // A finite number, not negative
 function isNonNegativeNumber(candidate) {
@@ -149,7 +163,7 @@ const state = {
   timerStart: 0,
   timerDurationMs: 0,
   dutyCycle: 0,
-  hold: { probe: 0, temp: 0, active: false }, // Auto-Hold; probe 0 / temp 0: off
+  hold: { probe: 0, temp: 0, active: false, coasting: false }, // Auto-Hold; probe 0 / temp 0: off
   smokerNextIncrementTime: 0,
   tuning: { kp: null, ki: null, kd: null },
   abort: { active: false, reason: '' }, // clears only by restarting the simulator (power-cycling)
@@ -220,6 +234,7 @@ console.log(`Active Probes: ${activeProbes}`);
 console.log(`Max Cabinet Temp: ${maxCabinetTemp === null ? 'none' : `${maxCabinetTemp}°C`}`);
 console.log(`Abort: ${abortReason === null ? 'none' : abortReason === 'adc' ? 'adc (at start)' : `${abortReason} after ${abortAtMs / 1000} s`}`);
 console.log(`Heat-up Watch Period: ${heatWatchPeriodSeconds} s`);
+console.log(`Thermal Speedup: ${thermalSpeedup}x`);
 console.log(`Cabinet Sensor Fault: ${cabinetSensorFaultAfterSeconds === null ? 'none' : `after ${cabinetSensorFaultAfterSeconds} s`}`);
 console.log(`Presence Topic: ${presenceTopic}`);
 console.log(`Status Topic: ${statusTopic}`);
@@ -312,7 +327,17 @@ function endCook() {
 }
 
 function clearHold() {
-  state.hold = { probe: 0, temp: 0, active: false };
+  state.hold = { probe: 0, temp: 0, active: false, coasting: false };
+}
+
+// Turns Auto-Hold off by command (holdProbe or holdTemp 0): a coasting hold leaves the
+// cabinet at the hold temperature, never at HOLD_COAST_FLOOR_TEMP with nothing watching the probe
+function turnOffHold() {
+  if (state.hold.coasting) {
+    state.targetTemperature = state.hold.temp;
+  }
+  clearHold();
+  console.log('Auto-Hold off');
 }
 
 // Probe and temperature set: armed or active
@@ -326,16 +351,36 @@ function isHoldArmed() {
   return isHoldOn() && !state.hold.active;
 }
 
-// Auto-Hold trigger, as the firmware's checkHold(): the hold probe's alarm drops the
-// cabinet target to the hold temperature; the cook time and timer keep running
+// As the firmware's hold.cpp: above hold temp + HOLD_COAST_EXIT_MARGIN; unplugged (null) is not
+function isProbeAboveCoastExit(probeTemp) {
+  return probeTemp !== null && probeTemp > state.hold.temp + HOLD_COAST_EXIT_MARGIN;
+}
+
+// The cabinet target of an active hold
+function holdTarget() {
+  return state.hold.coasting ? HOLD_COAST_FLOOR_TEMP : state.hold.temp;
+}
+
+// Auto-Hold, as the firmware's checkHold(): the hold probe's alarm triggers it, coasting
+// while the probe is above the coast exit, otherwise holding; then each reading can end the
+// coast (an unplugged probe too, to fail safe). The cook time and timer keep running.
 function checkHold() {
-  if (state.abort.active || state.targetTemperature <= 0 || !isHoldArmed()) {
+  if (state.abort.active || state.targetTemperature <= 0 || state.hold.probe < 1 || state.hold.probe > PROBE_COUNT) {
     return;
   }
-  if (state.probes[state.hold.probe - 1].alarm) {
+  const probe = state.probes[state.hold.probe - 1];
+  if (isHoldArmed() && probe.alarm) {
     state.hold.active = true;
-    state.targetTemperature = state.hold.temp;
-    console.log(`Auto-Hold: probe ${state.hold.probe} at target, holding at ${state.hold.temp}°C`);
+    state.hold.coasting = isProbeAboveCoastExit(probe.current);
+    console.log(`Auto-Hold: probe ${state.hold.probe} at target, ${state.hold.coasting ? 'coasting' : 'holding'} at ${holdTarget()}°C`);
+  } else if (state.hold.coasting) {
+    state.hold.coasting = isProbeAboveCoastExit(probe.current);
+    if (!state.hold.coasting) {
+      console.log(`Auto-Hold: probe ${state.hold.probe} down, holding at ${state.hold.temp}°C`);
+    }
+  }
+  if (state.hold.active) {
+    state.targetTemperature = holdTarget();
   }
 }
 
@@ -421,8 +466,7 @@ function setHoldProbe(value) {
   }
   const probe = parseWholeNumber(value);
   if (probe === 0) {
-    clearHold();
-    console.log('Auto-Hold off');
+    turnOffHold();
   } else if (probe !== null && probe >= 1 && probe <= PROBE_COUNT) {
     state.hold.probe = probe;
     console.log(`Set Auto-Hold probe: ${probe}`);
@@ -430,7 +474,8 @@ function setHoldProbe(value) {
 }
 
 // holdTemp (°C): 0 turns Auto-Hold off, HOLD_MIN_TEMP..MAX_TEMP is stored, anything else
-// is ignored. Never starts a cook; while active it also moves the cabinet target. Ignored while aborted.
+// is ignored. Never starts a cook; while active it can end the coast and moves the cabinet target.
+// Ignored while aborted.
 function setHoldTemp(value) {
   if (state.abort.active) {
     console.log('Aborted: restart the simulator to clear');
@@ -438,12 +483,12 @@ function setHoldTemp(value) {
   }
   const requestedTemp = parseTemperature(value);
   if (requestedTemp === 0) {
-    clearHold();
-    console.log('Auto-Hold off');
+    turnOffHold();
   } else if (requestedTemp !== null && requestedTemp >= HOLD_MIN_TEMP && requestedTemp <= MAX_TEMP) {
     state.hold.temp = requestedTemp;
-    if (state.hold.active && state.targetTemperature > 0) {
-      state.targetTemperature = requestedTemp;
+    if (state.hold.active && state.hold.probe >= 1 && state.hold.probe <= PROBE_COUNT && state.targetTemperature > 0) {
+      state.hold.coasting = state.hold.coasting && isProbeAboveCoastExit(state.probes[state.hold.probe - 1].current);
+      state.targetTemperature = holdTarget();
     }
     console.log(`Set Auto-Hold temperature: ${requestedTemp}°C`);
   }
@@ -568,12 +613,13 @@ function simulate() {
     endCook();
   }
 
+  // From the fault start the last cabinet reading holds until it is gone
+  const cabinetReadingHeld = cabinetSensorFaultStartMs !== null && elapsedMs >= cabinetSensorFaultStartMs;
+
   // Heat only during a cook, with a cabinet reading, and never while aborted (like the firmware's loop())
   if (!state.abort.active && state.temperature !== null && state.targetTemperature > 0) {
     // Cabinet heats one step per interval, up to the target (and maxCabinetTemp)
     const ceiling = maxCabinetTemp === null ? state.targetTemperature : Math.min(state.targetTemperature, maxCabinetTemp);
-    // From the fault start the last cabinet reading holds until it is gone
-    const cabinetReadingHeld = cabinetSensorFaultStartMs !== null && elapsedMs >= cabinetSensorFaultStartMs;
     if (!cabinetReadingHeld && state.temperature < ceiling && now >= state.smokerNextIncrementTime) {
       state.temperature = Math.min(ceiling, state.temperature + TEMPERATURE_STEP);
     }
@@ -587,19 +633,30 @@ function simulate() {
     // Probes rise slowly to one step past their target, so the probe alarm trips,
     // never past the cabinet
     for (const probe of state.probes) {
-      if (probe.current === null) {
-        continue;
-      }
-      if (probe.current < state.temperature && probe.current <= probe.target && now >= probe.nextIncrementTime) {
+      if (probe.current !== null && probe.current < state.temperature && probe.current <= probe.target &&
+          now >= probe.nextIncrementTime) {
         probe.current = Math.min(probe.target + TEMPERATURE_STEP, state.temperature, probe.current + TEMPERATURE_STEP);
-        probe.nextIncrementTime = now + (Math.floor(Math.random() * 3) + 3) * 60 * 1000; // 3-5 minutes
-      } else if (probe.current > state.temperature) {
-        probe.current = state.temperature;
+        // 3-5 minutes at a thermalSpeedup of 1
+        probe.nextIncrementTime = now + (Math.floor(Math.random() * 3) + 3) * 60 * 1000 / thermalSpeedup;
       }
     }
   } else {
-    // Off: temperatures hold
     state.dutyCycle = 0;
+  }
+
+  // Cooling, with or without a cook: above its target (0 when off) the cabinet cools toward
+  // the room, down to the target, and a probe above the cabinet cools toward it
+  if (state.temperature !== null) {
+    const minutes = publishInterval / 60000 * thermalSpeedup;
+    if (!cabinetReadingHeld && state.temperature > state.targetTemperature) {
+      const cooled = state.temperature - (state.temperature - AMBIENT) * (1 - Math.exp(-minutes / CABINET_COOLING_MINUTES));
+      state.temperature = Math.max(cooled, state.targetTemperature);
+    }
+    for (const probe of state.probes) {
+      if (probe.current !== null && probe.current > state.temperature) {
+        probe.current -= (probe.current - state.temperature) * (1 - Math.exp(-minutes / PROBE_COOLING_MINUTES));
+      }
+    }
   }
 
   // Heat-up watch, on each cabinet reading while a cook runs
@@ -656,6 +713,7 @@ function buildPayload() {
   payload.holdProbe = state.hold.probe;
   payload.holdTemp = state.hold.temp;
   payload.holdActive = state.hold.active;
+  payload.holdCoasting = state.hold.coasting;
 
   // abortReason only while aborted
   payload.abort = state.abort.active;

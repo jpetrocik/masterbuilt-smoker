@@ -90,6 +90,11 @@ static_assert(INPUT_REFERENCE == 0, "the +3V3 reference must be the first input"
 #define MAX_TEMP 135.0 // 275 F, highest accepted cabinet target
 #define ABORT_TEMP 175.0
 #define HOLD_MIN_TEMP 60.0  // 140 F, lowest Auto-Hold temperature (food safety; 0 turns it off)
+// Auto-Hold coast-down (hold.h): a brisket has about twice the thermal mass of the
+// cabinet, so a cabinet held at the hold temperature lets the meat cool only a few
+// degrees an hour. Coasting at a low target cools it about twice as fast.
+#define HOLD_COAST_FLOOR_TEMP 38.0  // 100 F, cabinet target while coasting: heater off, yet the meat's shell stays at or above 65.6 C (150 F) even in 30 F winter air
+#define HOLD_COAST_EXIT_MARGIN 8.3  // 15 F, coasting ends at the hold temperature + this; the meat's inertia carries the core onto 66-68 C (151-155 F)
 #define MIN_PROBE_TARGET 23.9  // 75 F, lowest accepted probe target (0 clears it)
 #define MAX_PROBE_TARGET 107.2 // 225 F, highest accepted probe target
 #define NO_TEMPERATURE -1000.0 // no reading: cabinet before the first one, probe unplugged (below absolute zero)

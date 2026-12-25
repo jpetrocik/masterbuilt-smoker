@@ -48,6 +48,7 @@ export const SmokerDashboard: React.FC = () => {
     holdProbe,
     holdTemp,
     holdActive,
+    holdCoasting,
     historicalData,
     isConnecting,
   } = useSmokerStore();
@@ -243,11 +244,11 @@ export const SmokerDashboard: React.FC = () => {
     { probeNumber: 4, probe: probe4 },
   ] as const;
 
-  // On: armed (waiting for the probe) or active (holding)
+  // On: armed (waiting for the probe) or active (coasting, then holding)
   const isHoldOn = holdProbe > 0 && holdTemp > 0;
   const holdProbeLabel = probes.find(({ probeNumber }) => probeNumber === holdProbe)?.probe.label ?? '';
   const holdBadge = holdActive
-    ? `Holding at ${formatTarget(holdTemp, displayUnit)}°`
+    ? `${holdCoasting ? 'Cooling to' : 'Holding at'} ${formatTarget(holdTemp, displayUnit)}°`
     : isHoldOn
       ? `Auto-Hold: ${formatTarget(holdTemp, displayUnit)}° on ${holdProbeLabel}`
       : 'Auto-Hold';
@@ -347,6 +348,7 @@ export const SmokerDashboard: React.FC = () => {
         currentTemp={modalTarget(holdTemp, DEFAULT_HOLD_TEMP)}
         isOn={isHoldOn}
         isActive={holdActive}
+        isCoasting={holdCoasting}
         unit={displayUnit}
         tempRange={HOLD_TEMP_RANGE[displayUnit]}
       />

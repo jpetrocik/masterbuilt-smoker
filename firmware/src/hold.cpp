@@ -67,3 +67,30 @@ bool hold_shouldTrigger(const HoldState &hold, bool probeAtTarget)
 {
   return hold_isArmed(hold) && probeAtTarget;
 }
+
+// Unplugged (NO_TEMPERATURE) is not above it
+static bool hold_probeAboveCoastExit(const HoldState &hold, double probeTemp)
+{
+  return probeTemp > NO_TEMPERATURE && probeTemp > hold.temp + HOLD_COAST_EXIT_MARGIN;
+}
+
+void hold_trigger(HoldState &hold, double probeTemp)
+{
+  hold.active = true;
+  hold.coasting = hold_probeAboveCoastExit(hold, probeTemp);
+}
+
+void hold_updateCoast(HoldState &hold, double probeTemp)
+{
+  hold.coasting = hold.coasting && hold_probeAboveCoastExit(hold, probeTemp);
+}
+
+double hold_target(const HoldState &hold)
+{
+  return hold.coasting ? HOLD_COAST_FLOOR_TEMP : hold.temp;
+}
+
+double hold_targetAfterTurnOff(const HoldState &hold, double cabinetTarget)
+{
+  return hold.coasting ? hold.temp : cabinetTarget;
+}
