@@ -18,8 +18,8 @@ interface AutoHoldModalProps {
   probes: AutoHoldProbeOption[];
   currentProbe: number; // 0 when off
   currentTemp: number; // whole display degrees
-  isOn: boolean; // armed or active, so there is something to turn off
-  isActive: boolean; // holding: only the temperature can change
+  isActive: boolean; // waiting for the probe or holding, so there is something to turn off
+  isTriggered: boolean; // holding: only the temperature can change
   unit: TemperatureUnit;
   tempRange: TargetRange;
 }
@@ -34,8 +34,8 @@ export const AutoHoldModal = ({
   probes,
   currentProbe,
   currentTemp,
-  isOn,
   isActive,
+  isTriggered,
   unit,
   tempRange,
 }: AutoHoldModalProps) => {
@@ -53,7 +53,7 @@ export const AutoHoldModal = ({
 
   const selectedProbe = probes.find(probe => probe.probeNumber === holdProbe);
   // While holding the probe has done its job: its target may since have been cleared
-  const canSave = isActive || (selectedProbe?.hasTarget ?? false);
+  const canSave = isTriggered || (selectedProbe?.hasTarget ?? false);
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
@@ -65,7 +65,7 @@ export const AutoHoldModal = ({
           When the probe reaches its target, the smoker drops to the hold temperature.
         </p>
 
-        {isActive ? (
+        {isTriggered ? (
           <p className="mb-6 text-sm text-orange-400 text-center truncate">
             Holding: {selectedProbe?.label} reached its target
           </p>
@@ -107,7 +107,7 @@ export const AutoHoldModal = ({
           >
             Cancel
           </button>
-          {isOn && (
+          {isActive && (
             <button
               onClick={() => {
                 onTurnOff();

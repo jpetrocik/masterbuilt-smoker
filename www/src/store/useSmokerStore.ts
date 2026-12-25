@@ -46,7 +46,8 @@ interface SmokerState {
   probe4: ProbeState;
   holdProbe: number; // 0 off, 1..4
   holdTemp: number; // 0 off
-  holdActive: boolean;
+  holdActive: boolean; // probe and temperature set: waiting for the probe or holding
+  holdTriggered: boolean; // the probe passed its target: smokerTarget is holdTemp
   historicalData: TelemetryData[];
   nextThreshold: number; // Timestamp for the next 1-minute threshold during downsampling
   isConnecting: boolean;
@@ -76,6 +77,7 @@ export const useSmokerStore = create<SmokerState>((set, get) => ({
   holdProbe: 0,
   holdTemp: 0,
   holdActive: false,
+  holdTriggered: false,
   historicalData: [],
   nextThreshold: 0,
   isConnecting: true,
@@ -100,6 +102,7 @@ export const useSmokerStore = create<SmokerState>((set, get) => ({
       holdProbe: data.holdProbe ?? state.holdProbe,
       holdTemp: data.holdTemp ?? state.holdTemp,
       holdActive: data.holdActive ?? state.holdActive,
+      holdTriggered: data.holdTriggered ?? state.holdTriggered,
     });
   },
 
@@ -166,8 +169,8 @@ export const useSmokerStore = create<SmokerState>((set, get) => ({
 
   // Like the firmware: turning off, or a target set by hand while holding, ends Auto-Hold
   setSmokerTarget: (target: number) =>
-    set(state => target === 0 || state.holdActive
-      ? { smokerTarget: target, holdProbe: 0, holdTemp: 0, holdActive: false }
+    set(state => target === 0 || state.holdTriggered
+      ? { smokerTarget: target, holdProbe: 0, holdTemp: 0, holdActive: false, holdTriggered: false }
       : { smokerTarget: target }),
 
   setProbeTarget: (probeNumber: ProbeNumber, target: number) => {
@@ -189,12 +192,14 @@ export const useSmokerStore = create<SmokerState>((set, get) => ({
 
   setCookTimer: (totalSeconds: number) => set({ cookTimer: totalSeconds }),
 
-  // 0, 0 turns Auto-Hold off; the device keeps holdActive until its next status
-  // A new temperature while holding also moves the smoker target
+  // A probe or temperature of 0 turns Auto-Hold off. A new temperature while
+  // holding also moves the smoker target
   setHold: (holdProbe: number, holdTemp: number) =>
-    set(state => holdProbe === 0
-      ? { holdProbe: 0, holdTemp: 0, holdActive: false }
-      : state.holdActive ? { holdProbe, holdTemp, smokerTarget: holdTemp } : { holdProbe, holdTemp }),
+    set(state => holdProbe === 0 || holdTemp === 0
+      ? { holdProbe: 0, holdTemp: 0, holdActive: false, holdTriggered: false }
+      : state.holdTriggered
+        ? { holdProbe, holdTemp, holdActive: true, smokerTarget: holdTemp }
+        : { holdProbe, holdTemp, holdActive: true }),
 
   setIsConnecting: (status: boolean) => set({ isConnecting: status }),
 }));

@@ -48,6 +48,7 @@ export const SmokerDashboard: React.FC = () => {
     holdProbe,
     holdTemp,
     holdActive,
+    holdTriggered,
     historicalData,
     isConnecting,
   } = useSmokerStore();
@@ -136,9 +137,9 @@ export const SmokerDashboard: React.FC = () => {
   // temperature changes: a new probe would be stored without arming again.
   const handleSetHold = (newHoldProbe: number, displayHoldTemp: number) => {
     const newHoldTemp = fromDisplayTemp(displayHoldTemp, displayUnit);
-    useSmokerStore.getState().setHold(holdActive ? holdProbe : newHoldProbe, newHoldTemp);
+    useSmokerStore.getState().setHold(holdTriggered ? holdProbe : newHoldProbe, newHoldTemp);
     sendCommand({ action: 'command', commandKey: 'setHoldTemp', commandValue: newHoldTemp.toString() });
-    if (!holdActive) {
+    if (!holdTriggered) {
       sendCommand({ action: 'command', commandKey: 'setHoldProbe', commandValue: newHoldProbe.toString() });
     }
   };
@@ -243,15 +244,6 @@ export const SmokerDashboard: React.FC = () => {
     { probeNumber: 4, probe: probe4 },
   ] as const;
 
-  // On: armed (waiting for the probe) or active (holding)
-  const isHoldOn = holdProbe > 0 && holdTemp > 0;
-  const holdProbeLabel = probes.find(({ probeNumber }) => probeNumber === holdProbe)?.probe.label ?? '';
-  const holdBadge = holdActive
-    ? `Holding at ${formatTarget(holdTemp, displayUnit)}°`
-    : isHoldOn
-      ? `Auto-Hold: ${formatTarget(holdTemp, displayUnit)}° on ${holdProbeLabel}`
-      : 'Auto-Hold';
-
   // Prepare chart data from historical and live data
   const chartData = React.useMemo(() => {
     const chartTemp = (celsius: number | null | undefined): number | null =>
@@ -345,8 +337,8 @@ export const SmokerDashboard: React.FC = () => {
         probes={probes.map(({ probeNumber, probe }) => ({ probeNumber, label: probe.label, hasTarget: probe.target > 0 }))}
         currentProbe={holdProbe}
         currentTemp={modalTarget(holdTemp, DEFAULT_HOLD_TEMP)}
-        isOn={isHoldOn}
         isActive={holdActive}
+        isTriggered={holdTriggered}
         unit={displayUnit}
         tempRange={HOLD_TEMP_RANGE[displayUnit]}
       />
@@ -383,20 +375,23 @@ export const SmokerDashboard: React.FC = () => {
             {carouselIndex === 0 ? "Smoker Temp" : carouselIndex === 1 ? "Cook Timer" : "Elapsed Time"}
           </div>
 
-          {/* Auto-Hold badge: opens the Auto-Hold modal */}
+          {/* Auto-Hold button, always shown: the only way to open the Auto-Hold modal.
+              Off: gray, no icon; active (waiting for the probe): icon; triggered (holding): orange icon */}
           <button
             onClick={() => setIsAutoHoldModalOpen(true)}
             className={cn(
-              "absolute top-3 right-4 z-10 flex items-center gap-1 rounded-full border px-3 py-1 text-xs font-semibold max-w-[60%] truncate",
-              holdActive
-                ? "border-orange-500 bg-orange-600 text-white"
-                : isHoldOn
-                  ? "border-orange-500 text-orange-400"
+              "absolute top-3 right-4 z-10 flex items-center gap-1 rounded-full border px-3 py-1 text-xs font-semibold",
+              holdTriggered
+                ? "border-orange-500 text-orange-400"
+                : holdActive
+                  ? "border-zinc-500 text-zinc-200"
                   : "border-zinc-700 text-zinc-400"
             )}
           >
-            <Timer size={14} className="shrink-0" />
-            <span className="truncate">{holdBadge}</span>
+            {holdActive && (
+              <Timer size={14} className={cn("shrink-0", holdTriggered && "text-orange-500")} />
+            )}
+            <span>Auto-Hold</span>
           </button>
 
            {/* Swipeable Container */}

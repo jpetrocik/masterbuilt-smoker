@@ -165,14 +165,15 @@ queue, so no command reaches them.
   character boundary.
 - `holdProbe` (`0`, `1`..`PROBE_COUNT`) and `holdTemp` (°C, `HOLD_MIN_TEMP`..`MAX_TEMP`) set
   Auto-Hold (`hold.cpp`); `0` in either turns it off, anything else that doesn't parse or is out of
-  range is ignored, and both are ignored while aborted. They never start a cook. Once armed, the
-  hold probe's alarm drops `targetTemp` to `holdTemp` (`holdActive`). A `targetTemp` while holding
-  turns Auto-Hold off, one while only armed keeps it; `endCook()` turns it off. It is per-cook
-  state: kept in the RTC resume, never in NVS.
+  range is ignored, and both are ignored while aborted. They never start a cook. The status sends
+  `holdActive` (probe and temperature set: waiting for the probe or holding) and `holdTriggered`
+  (the hold probe passed its target and `targetTemp` dropped to `holdTemp`). A `targetTemp` while
+  triggered turns Auto-Hold off, one while only waiting keeps it; `endCook()` turns it off. It is
+  per-cook state: kept in the RTC resume, never in NVS.
 - Probe targets end the cook: with Auto-Hold off, `endCook()` runs once every probe with a target
   is at it (its alarm; `probetargets.cpp`). With Auto-Hold on (probe and temperature set, armed or
   holding) it never ends on probe targets. Probe targets are kept.
-- The worst-case status JSON is 757 bytes (measured with `measureJson`, ArduinoJson 7.4.1): four
+- The worst-case status JSON is 753 bytes (measured with `measureJson`, ArduinoJson 7.4.1): four
   12-byte labels of `"` or `\` (escaped to two bytes each; other control characters are written
   as-is), abort, Auto-Hold and every number at its longest. It fits in the 1024-byte status and
   MQTT buffers.

@@ -124,7 +124,8 @@ other `setX` to `x` (`setProbe1Target=73.9` is `probe1Target`).
   "probe2Label": "Probe 2",
   "holdProbe": 1,
   "holdTemp": 65.6,
-  "holdActive": false,
+  "holdActive": true,
+  "holdTriggered": false,
   "abort": false,
   "bootReason": "powerOn",
   "resumed": false,
@@ -141,8 +142,9 @@ cabinet has no reading. `abort` is `true` after a safety abort,
 and `abortReason` (sent only then) says why; `resumed` is `true` when this boot resumed a cook.
 
 Auto-Hold: with `holdProbe` and `holdTemp` set, when that probe's alarm trips (above its target) the
-smoker target drops to `holdTemp` and `holdActive` turns `true`. A `targetTemp` sent while holding
-turns Auto-Hold off; one sent while only armed keeps it. The end of the cook turns it off. Probes rise
+smoker target drops to `holdTemp`. `holdActive` is `true` while Auto-Hold is set (probe and
+temperature, waiting for the probe or holding), `holdTriggered` once the probe has tripped it and the
+smoker holds. A `targetTemp` sent while holding turns Auto-Hold off; one sent while only waiting keeps it. The end of the cook turns it off. Probes rise
 to one step (0.5 °C) past their target, so the alarm, and Auto-Hold, can trip.
 
 Probe targets end the cook: with Auto-Hold off, the cook ends (`targetTemp` 0) once every probe with

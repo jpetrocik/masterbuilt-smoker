@@ -149,7 +149,7 @@ const state = {
   timerStart: 0,
   timerDurationMs: 0,
   dutyCycle: 0,
-  hold: { probe: 0, temp: 0, active: false }, // Auto-Hold; probe 0 / temp 0: off
+  hold: { probe: 0, temp: 0, triggered: false }, // Auto-Hold; probe 0 / temp 0: off
   smokerNextIncrementTime: 0,
   tuning: { kp: null, ki: null, kd: null },
   abort: { active: false, reason: '' }, // clears only by restarting the simulator (power-cycling)
@@ -312,28 +312,23 @@ function endCook() {
 }
 
 function clearHold() {
-  state.hold = { probe: 0, temp: 0, active: false };
+  state.hold = { probe: 0, temp: 0, triggered: false };
 }
 
-// Probe and temperature set: armed or active
-function isHoldOn() {
+// Probe and temperature set: waiting for the probe or holding (holdActive)
+function isHoldActive() {
   return state.hold.probe >= 1 && state.hold.probe <= PROBE_COUNT &&
     state.hold.temp >= HOLD_MIN_TEMP && state.hold.temp <= MAX_TEMP;
-}
-
-// Probe and temperature set, not triggered yet
-function isHoldArmed() {
-  return isHoldOn() && !state.hold.active;
 }
 
 // Auto-Hold trigger, as the firmware's hold_loop(): the hold probe's alarm drops the
 // cabinet target to the hold temperature; the cook time and timer keep running
 function checkHold() {
-  if (state.abort.active || state.targetTemperature <= 0 || !isHoldArmed()) {
+  if (state.abort.active || state.targetTemperature <= 0 || !isHoldActive() || state.hold.triggered) {
     return;
   }
   if (state.probes[state.hold.probe - 1].alarm) {
-    state.hold.active = true;
+    state.hold.triggered = true;
     state.targetTemperature = state.hold.temp;
     console.log(`Auto-Hold: probe ${state.hold.probe} at target, holding at ${state.hold.temp}°C`);
   }
@@ -342,7 +337,7 @@ function checkHold() {
 // As the firmware's checkProbeTargets(): the cook ends once every probe with a target
 // is at it (its alarm). Not with Auto-Hold on: the hold probe triggers the hold instead.
 function checkProbeTargets() {
-  if (state.abort.active || state.targetTemperature <= 0 || isHoldOn()) {
+  if (state.abort.active || state.targetTemperature <= 0 || isHoldActive()) {
     return;
   }
   const withTarget = state.probes.filter((probe) => probe.target > 0);
@@ -402,8 +397,8 @@ function setTargetTemperature(value) {
     state.smokerNextIncrementTime = now + 60 * 1000;
     console.log('Smoker turned ON');
   }
-  // A target set by hand takes back control from an active hold; an armed hold is kept
-  if (state.hold.active) {
+  // A target set by hand takes back control from a triggered hold; one still waiting is kept
+  if (state.hold.triggered) {
     clearHold();
     console.log('Auto-Hold off: target set by hand');
   }
@@ -442,7 +437,7 @@ function setHoldTemp(value) {
     console.log('Auto-Hold off');
   } else if (requestedTemp !== null && requestedTemp >= HOLD_MIN_TEMP && requestedTemp <= MAX_TEMP) {
     state.hold.temp = requestedTemp;
-    if (state.hold.active && state.targetTemperature > 0) {
+    if (state.hold.triggered && state.targetTemperature > 0) {
       state.targetTemperature = requestedTemp;
     }
     console.log(`Set Auto-Hold temperature: ${requestedTemp}°C`);
@@ -655,7 +650,8 @@ function buildPayload() {
   // Auto-Hold: 0 when off
   payload.holdProbe = state.hold.probe;
   payload.holdTemp = state.hold.temp;
-  payload.holdActive = state.hold.active;
+  payload.holdActive = isHoldActive();
+  payload.holdTriggered = state.hold.triggered;
 
   // abortReason only while aborted
   payload.abort = state.abort.active;

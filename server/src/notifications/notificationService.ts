@@ -3,7 +3,7 @@ import { telemetryEmitter } from '../utils/eventEmitter';
 import { FcmToken, SmokerTelemetryData, TemperatureUnit } from '../types';
 import { getTokensForSmoker } from '../database/database';
 import { messaging } from '../firebase/firebaseAdmin';
-import { getAndUpdateCookTimerNotificationLock, getAndUpdateSmokerTemperatureNotificationLock, getAndUpdateProbeTemperatureNotificationLock, getAndUpdatePresenceLock, getAndUpdateHoldActiveNotificationLock } from '../state/smokerState';
+import { getAndUpdateCookTimerNotificationLock, getAndUpdateSmokerTemperatureNotificationLock, getAndUpdateProbeTemperatureNotificationLock, getAndUpdatePresenceLock, getAndUpdateHoldTriggeredNotificationLock } from '../state/smokerState';
 
 export function initNotificationService(): void {
   telemetryEmitter.on('telemetry', (smokerTelemetryData: SmokerTelemetryData) => {
@@ -54,14 +54,14 @@ function sendTemperatureNotification(tokens: FcmToken[], title: string, bodyInUn
 }
 
 function evaluateAndSend(smokerTelemetryData: SmokerTelemetryData): void {
-  const { smokerId, smokerTemperature, smokerTarget, cookTimer, holdProbe, holdTemp, holdActive } = smokerTelemetryData;
+  const { smokerId, smokerTemperature, smokerTarget, cookTimer, holdProbe, holdTemp, holdTriggered } = smokerTelemetryData;
 
   // --- Check Smoker Temperature ---
   if (smokerTarget > 0) {
     const lock = getAndUpdateSmokerTemperatureNotificationLock(smokerId, smokerTarget);
-    // An active Auto-Hold dropped the target below the cabinet: "Auto-Hold Active" says so,
+    // A triggered Auto-Hold dropped the target below the cabinet: "Auto-Hold Active" says so,
     // and "Smoker Ready!" for the hold temperature would be misleading
-    if (holdActive === true) {
+    if (holdTriggered === true) {
       lock.notified = true;
     }
     if (!lock.notified && smokerTemperature !== null && smokerTemperature >= smokerTarget) {
@@ -93,8 +93,8 @@ function evaluateAndSend(smokerTelemetryData: SmokerTelemetryData): void {
   }
 
   // --- Check Auto-Hold ---
-  const holdActiveLock = getAndUpdateHoldActiveNotificationLock(smokerId, holdActive === true);
-  if (!holdActiveLock.notified && holdActive === true && holdProbe !== undefined && holdProbe >= 1 && holdProbe <= 4 && holdTemp !== undefined) {
+  const holdTriggeredLock = getAndUpdateHoldTriggeredNotificationLock(smokerId, holdTriggered === true);
+  if (!holdTriggeredLock.notified && holdTriggered === true && holdProbe !== undefined && holdProbe >= 1 && holdProbe <= 4 && holdTemp !== undefined) {
     const tokens = getTokensForSmoker(smokerId);
     if (tokens.length > 0) {
       const probeTarget = smokerTelemetryData[`probe${holdProbe}Target` as keyof SmokerTelemetryData] as number;
@@ -102,7 +102,7 @@ function evaluateAndSend(smokerTelemetryData: SmokerTelemetryData): void {
       // The probe target can be cleared while holding (seen here after a server restart)
       const reached = (unit: TemperatureUnit): string => probeTarget > 0 ? formatTemperature(probeTarget, unit) : 'its target';
       sendTemperatureNotification(tokens, 'Auto-Hold Active', unit => `${probeName(holdProbe, probeLabel)} reached ${reached(unit)}. Holding smoker at ${formatTemperature(holdTemp, unit)}.`);
-      holdActiveLock.notified = true; // Mark as notified until the hold ends and triggers again
+      holdTriggeredLock.notified = true; // Mark as notified until the hold ends and triggers again
     }
   }
 

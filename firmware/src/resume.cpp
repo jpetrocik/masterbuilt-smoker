@@ -15,7 +15,7 @@ struct ResumeData
   uint32_t timerRemainingSeconds;
   uint8_t holdProbe;
   double holdTemp;
-  bool holdActive;
+  bool holdTriggered;
   uint8_t resumeCount;     // resumes in the current window
   uint32_t windowElapsedMs; // time since the first resume of the window
   uint32_t checksum;
@@ -116,7 +116,7 @@ bool resume_restore(status_state *state, unsigned long now)
 
   state->hold.probe = resume_data.holdProbe;
   state->hold.temp = resume_data.holdTemp;
-  state->hold.triggered = resume_data.holdActive;
+  state->hold.triggered = resume_data.holdTriggered;
 
   resume_save(state, now);
   Serial.println("Cook resumed after reset");
@@ -137,7 +137,7 @@ void resume_save(const status_state *state, unsigned long now)
   resume_data.timerRemainingSeconds = status_timerRemainingSeconds(state, now);
   resume_data.holdProbe = state->hold.probe;
   resume_data.holdTemp = state->hold.temp;
-  resume_data.holdActive = state->hold.triggered;
+  resume_data.holdTriggered = state->hold.triggered;
   resume_data.windowElapsedMs = resume_windowBaseMs + now;
   resume_data.checksum = resume_checksum(resume_data);
 }

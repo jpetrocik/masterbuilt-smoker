@@ -36,7 +36,8 @@ export interface TelemetryData {
   probe4Label?: string;
   holdProbe?: number; // Auto-Hold probe, 0 off, 1..4
   holdTemp?: number; // Auto-Hold temperature, 0 off
-  holdActive?: boolean; // triggered: smokerTarget is holdTemp
+  holdActive?: boolean; // probe and temperature set: waiting for the probe or holding
+  holdTriggered?: boolean; // the probe passed its target: smokerTarget is holdTemp
   rssi?: number; // dBm
   ip?: string;
   uptime?: number; // seconds

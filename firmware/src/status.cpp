@@ -81,7 +81,8 @@ char *status_stateJson(status_state *state)
   // Auto-Hold: 0 when off
   status_statusJson["holdProbe"] = state->hold.probe;
   status_statusJson["holdTemp"] = state->hold.temp > 0 ? status_roundToTenth(state->hold.temp) : 0;
-  status_statusJson["holdActive"] = state->hold.triggered;
+  status_statusJson["holdActive"] = hold_isActive(state->hold);
+  status_statusJson["holdTriggered"] = hold_isTriggered(state->hold);
 
   // Review S1, S4 and S2a: abortReason only while aborted
   status_statusJson["abort"] = state->abort.active;

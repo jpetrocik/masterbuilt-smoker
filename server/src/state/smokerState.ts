@@ -14,7 +14,7 @@ interface SmokerNotificationState {
   probes: { [key: number]: NotificationLock };
   stall: { [key: number]: NotificationLock };
   status: DelayNotificationLock;
-  holdActive: NotificationLock;
+  holdTriggered: NotificationLock;
 }
 
 // In-memory state store
@@ -35,7 +35,7 @@ function getSmokerState(smokerId: string): SmokerNotificationState {
       probes: {},
       stall: {},
       status: getDefaultLock(),
-      holdActive: getDefaultLock(),
+      holdTriggered: getDefaultLock(),
     });
   }
   return smokerStates.get(smokerId)!;
@@ -156,9 +156,9 @@ function updateRisingEdgeLock(notificationLock: NotificationLock, isOn: boolean)
 }
 
 /**
- * Manages the notification lock for Auto-Hold triggering (holdActive).
+ * Manages the notification lock for Auto-Hold triggering (holdTriggered).
  * @returns The notification lock for Auto-Hold.
  */
-export function getAndUpdateHoldActiveNotificationLock(smokerId: string, holdActive: boolean): NotificationLock {
-  return updateRisingEdgeLock(getSmokerState(smokerId).holdActive, holdActive);
+export function getAndUpdateHoldTriggeredNotificationLock(smokerId: string, holdTriggered: boolean): NotificationLock {
+  return updateRisingEdgeLock(getSmokerState(smokerId).holdTriggered, holdTriggered);
 }

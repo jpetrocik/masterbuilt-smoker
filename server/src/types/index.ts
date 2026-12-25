@@ -39,7 +39,8 @@ export interface SmokerTelemetryPayload {
   // Auto-Hold; firmware without it doesn't send these
   holdProbe?: number; // 0 off, 1..4
   holdTemp?: number; // 0 off
-  holdActive?: boolean; // triggered: the smoker target is holdTemp
+  holdActive?: boolean; // probe and temperature set: waiting for the probe or holding
+  holdTriggered?: boolean; // the probe passed its target: the smoker target is holdTemp
   rssi?: number; // Wi-Fi signal, dBm
   ip?: string;
   uptime?: number; // seconds
@@ -53,7 +54,7 @@ export interface SmokerTelemetryData extends SmokerTelemetryPayload {
 // cook_history stores the temperatures, targets, timers, not the labels or diagnostics
 export interface CookHistoryRow extends Omit<SmokerTelemetryData,
   'probe1Label' | 'probe2Label' | 'probe3Label' | 'probe4Label' |
-  'holdProbe' | 'holdTemp' | 'holdActive' | 'rssi' | 'ip' | 'uptime'> {
+  'holdProbe' | 'holdTemp' | 'holdActive' | 'holdTriggered' | 'rssi' | 'ip' | 'uptime'> {
   id: number;
 }
 
