@@ -7,8 +7,8 @@ import { SmokerTelemetryData } from '../types';
 const SAMPLE_INTERVAL_MS = 15 * 60 * 1000; // 15 minutes
 const COLLAGEN_RESTING_THRESHOLD = 85; // percent - threshold to transition to resting phase
 const RESTING_TRANSITION_PROBE_TEMP_C = 90.6; // 195 °F, probe temp to trigger resting phase (whichever comes first: 85% OR this)
-const BRISKET_START_COOK_TEMP_C = 121.1; // 250 °F, pit temp to start cooking
-const BRISKET_WRAP_COOK_TEMP_C = 121.1; // 250 °F, pit temp after the stall/wrap
+const BRISKET_START_COOK_TEMP_C: number = 121.1; // 250 °F, pit temp to start cooking
+const BRISKET_WRAP_COOK_TEMP_C: number = 121.1; // 250 °F, pit temp after the stall/wrap
 const BRISKET_RESTING_COOK_TEMP_C = 65.6; // 150 °F, pit temp during resting phase
 
 // Collagen rendering rates from https://smoketrailsbbq.com/brisket-holding-masterclass-and-tenderness-model/
