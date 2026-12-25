@@ -186,33 +186,13 @@ void updateStatusLed()
   digitalWrite(LED_PIN, on ? HIGH : LOW);
 }
 
-// Auto-Hold trigger: the hold probe at its target (its probe alarm, so the hold
-// and the alarm agree) drops the cabinet target to the hold temperature. The
-// cook time and the cook timer keep running.
-void checkHold()
-{
-  HoldState &hold = currentSmokerState.hold;
-  // pendingAbort: an abort found by this sensor read, carried out later in loop()
-  if (currentSmokerState.abort.active || pendingAbort.active || currentSmokerState.targetTemperature <= 0 ||
-      !hold_isArmed(hold))
-  {
-    return;
-  }
-  if (hold_shouldTrigger(hold, currentSmokerState.alarmProbe[hold.probe - 1]))
-  {
-    hold.active = true;
-    currentSmokerState.targetTemperature = hold.temp;
-    Serial.printf("Auto-Hold: probe %d at target, holding at %.1f\n", hold.probe, hold.temp);
-  }
-}
-
 // The cook ends once every probe with a target is at it (its probe alarm). Not
-// with Auto-Hold on: the hold probe triggers the hold instead (checkHold()).
+// with Auto-Hold on: the hold probe triggers the hold instead (hold_loop()).
 void checkProbeTargets()
 {
   // pendingAbort: an abort found by this sensor read, carried out later in loop()
   if (currentSmokerState.abort.active || pendingAbort.active || currentSmokerState.targetTemperature <= 0 ||
-      hold_isOn(currentSmokerState.hold))
+      hold_isActive(currentSmokerState.hold))
   {
     return;
   }
@@ -259,13 +239,17 @@ void setTargetTemperature(const char *value)
     currentSmokerState.cookStarted = true;
     currentSmokerState.cookStartTime = millis();
   }
-  // A target set by hand takes back control from an active hold
-  hold_clearIfActive(currentSmokerState.hold);
+  // A target set by hand takes back control from a triggered hold; one still
+  // waiting for its probe is kept
+  if (hold_isTriggered(currentSmokerState.hold))
+  {
+    hold_clear(currentSmokerState.hold);
+  }
   currentSmokerState.targetTemperature = newTargetTemp;
 }
 
 // holdProbe: see hold_setProbe(). Never starts a cook; a new probe while the
-// hold is active is stored and doesn't trigger again. Ignored while aborted (the
+// hold is triggered is stored and doesn't trigger again. Ignored while aborted (the
 // abort's endCook() already turned Auto-Hold off).
 void setHoldProbe(const char *value)
 {
@@ -277,7 +261,7 @@ void setHoldProbe(const char *value)
   hold_setProbe(currentSmokerState.hold, value);
 }
 
-// holdTemp: see hold_setTemp(). Never starts a cook; while the hold is active a
+// holdTemp: see hold_setTemp(). Never starts a cook; while the hold is triggered a
 // new temperature also moves the cabinet target to it. Ignored while aborted.
 void setHoldTemp(const char *value)
 {
@@ -287,7 +271,7 @@ void setHoldTemp(const char *value)
     return;
   }
   HoldState &hold = currentSmokerState.hold;
-  if (hold_setTemp(hold, value) && hold.active && currentSmokerState.targetTemperature > 0)
+  if (hold_setTemp(hold, value) && hold_isTriggered(hold) && currentSmokerState.targetTemperature > 0)
   {
     currentSmokerState.targetTemperature = hold.temp;
   }
@@ -537,7 +521,12 @@ void loop(void)
   if (now - lastSensorRead >= SENSOR_READ_INTERVAL_MS)
   {
     readSensors();
-    checkHold();
+    // pendingAbort: an abort found by this sensor read, carried out below
+    if (!pendingAbort.active && hold_loop(&currentSmokerState))
+    {
+      Serial.printf("Auto-Hold: probe %d at target, holding at %.1f\n", currentSmokerState.hold.probe,
+                    currentSmokerState.hold.temp);
+    }
     checkProbeTargets();
     lastSensorRead = now;
 

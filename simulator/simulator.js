@@ -326,7 +326,7 @@ function isHoldArmed() {
   return isHoldOn() && !state.hold.active;
 }
 
-// Auto-Hold trigger, as the firmware's checkHold(): the hold probe's alarm drops the
+// Auto-Hold trigger, as the firmware's hold_loop(): the hold probe's alarm drops the
 // cabinet target to the hold temperature; the cook time and timer keep running
 function checkHold() {
   if (state.abort.active || state.targetTemperature <= 0 || !isHoldArmed()) {

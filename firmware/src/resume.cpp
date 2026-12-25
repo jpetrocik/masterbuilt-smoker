@@ -116,7 +116,7 @@ bool resume_restore(status_state *state, unsigned long now)
 
   state->hold.probe = resume_data.holdProbe;
   state->hold.temp = resume_data.holdTemp;
-  state->hold.active = resume_data.holdActive;
+  state->hold.triggered = resume_data.holdActive;
 
   resume_save(state, now);
   Serial.println("Cook resumed after reset");
@@ -137,7 +137,7 @@ void resume_save(const status_state *state, unsigned long now)
   resume_data.timerRemainingSeconds = status_timerRemainingSeconds(state, now);
   resume_data.holdProbe = state->hold.probe;
   resume_data.holdTemp = state->hold.temp;
-  resume_data.holdActive = state->hold.active;
+  resume_data.holdActive = state->hold.triggered;
   resume_data.windowElapsedMs = resume_windowBaseMs + now;
   resume_data.checksum = resume_checksum(resume_data);
 }

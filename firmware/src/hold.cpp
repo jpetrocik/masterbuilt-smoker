@@ -1,22 +1,26 @@
 #include "hold.h"
 #include "config.h"
 #include "parse.h"
+#include "status.h"
 
-void hold_setProbe(HoldState &hold, const char *text)
+bool hold_setProbe(HoldState &hold, const char *text)
 {
   long probe;
   if (!parse_wholeNumber(text, probe))
   {
-    return;
+    return false;
   }
   if (probe == 0)
   {
     hold_clear(hold);
+    return false;
   }
-  else if (probe >= 1 && probe <= PROBE_COUNT)
+  if (probe < 1 || probe > PROBE_COUNT)
   {
-    hold.probe = (uint8_t)probe;
+    return false;
   }
+  hold.probe = (uint8_t)probe;
+  return true;
 }
 
 bool hold_setTemp(HoldState &hold, const char *text)
@@ -45,25 +49,29 @@ void hold_clear(HoldState &hold)
   hold = HoldState();
 }
 
-void hold_clearIfActive(HoldState &hold)
-{
-  if (hold.active)
-  {
-    hold_clear(hold);
-  }
-}
-
-bool hold_isOn(const HoldState &hold)
+bool hold_isActive(const HoldState &hold)
 {
   return hold.probe >= 1 && hold.probe <= PROBE_COUNT && hold.temp >= HOLD_MIN_TEMP && hold.temp <= MAX_TEMP;
 }
 
-bool hold_isArmed(const HoldState &hold)
+bool hold_isTriggered(const HoldState &hold)
 {
-  return hold_isOn(hold) && !hold.active;
+  return hold.triggered;
 }
 
-bool hold_shouldTrigger(const HoldState &hold, bool probeAtTarget)
+bool hold_loop(status_state *state)
 {
-  return hold_isArmed(hold) && probeAtTarget;
+  HoldState &hold = state->hold;
+  if (state->abort.active || state->targetTemperature <= 0 || !hold_isActive(hold) || hold.triggered)
+  {
+    return false;
+  }
+  int idx = hold.probe - 1;
+  if (state->probe[idx] > NO_TEMPERATURE && state->targetProbe[idx] > 0 && state->probe[idx] > state->targetProbe[idx])
+  {
+    hold.triggered = true;
+    state->targetTemperature = hold.temp;
+    return true;
+  }
+  return false;
 }
