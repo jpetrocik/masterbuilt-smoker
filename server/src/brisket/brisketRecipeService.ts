@@ -8,6 +8,7 @@ const SAMPLE_INTERVAL_MS = 15 * 60 * 1000; // 15 minutes
 const COLLAGEN_RESTING_THRESHOLD = 85; // percent - threshold to transition to resting phase
 const RESTING_TRANSITION_PROBE_TEMP_C = 90.6; // 195 °F, probe temp to trigger resting phase (whichever comes first: 85% OR this)
 const BRISKET_START_COOK_TEMP_C = 121.1; // 250 °F, pit temp to start cooking
+const BRISKET_WRAP_COOK_TEMP_C = 121.1; // 250 °F, pit temp after the stall/wrap
 const BRISKET_RESTING_COOK_TEMP_C = 65.6; // 150 °F, pit temp during resting phase
 
 // Collagen rendering rates from https://smoketrailsbbq.com/brisket-holding-masterclass-and-tenderness-model/
@@ -186,10 +187,17 @@ export function initBrisketRecipeService(): void {
       return;
     }
 
-    // Transition to wrapped phase; only notify, the pit target stays as the user set it
+    // Transition to wrapped phase
     state.wrappedNotified = true;
     state.phase = 'wrapped';
-    console.log(`[BrisketRecipe] smokerId=${smokerId} stall detected at ${probeTemp}°C — transitioning to wrapped phase, pit target unchanged`);
+    // While the wrap temp equals the start temp, publishing it would only overwrite a pit target
+    // the user set by hand, so the target is changed only when the two differ.
+    if (BRISKET_WRAP_COOK_TEMP_C !== BRISKET_START_COOK_TEMP_C) {
+      publishSetting(smokerId, 'targetTemp', BRISKET_WRAP_COOK_TEMP_C);
+      console.log(`[BrisketRecipe] smokerId=${smokerId} stall detected at ${probeTemp}°C — transitioning to wrapped phase, setting wrap temp to ${BRISKET_WRAP_COOK_TEMP_C}°C`);
+    } else {
+      console.log(`[BrisketRecipe] smokerId=${smokerId} stall detected at ${probeTemp}°C — transitioning to wrapped phase, pit target unchanged`);
+    }
     telemetryEmitter.emit('sendNotification', smokerId, 'Wrap Your Brisket!', 'Stall detected — time to wrap.');
   });
 }
