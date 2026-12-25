@@ -1,13 +1,14 @@
 // server/src/brisket/brisketRecipeService.ts
 import { telemetryEmitter } from '../utils/eventEmitter';
 import { publishSetting } from '../mqtt/mqttService';
+import { getSmokers } from '../database/database';
 import { SmokerTelemetryData } from '../types';
 
 const SAMPLE_INTERVAL_MS = 15 * 60 * 1000; // 15 minutes
 const COLLAGEN_RESTING_THRESHOLD = 85; // percent - threshold to transition to resting phase
 const RESTING_TRANSITION_PROBE_TEMP_C = 90.6; // 195 °F, probe temp to trigger resting phase (whichever comes first: 85% OR this)
-const BRISKET_START_COOK_TEMP_C = 121.1; // 250 °F, pit temp to start cooking
-const BRISKET_WRAP_COOK_TEMP_C = 121.1; // 250 °F, pit temp to accelerate heating after stall/wrap
+const BRISKET_START_COOK_TEMP_C: number = 121.1; // 250 °F, pit temp to start cooking
+const BRISKET_WRAP_COOK_TEMP_C: number = 121.1; // 250 °F, pit temp after the stall/wrap
 const BRISKET_RESTING_COOK_TEMP_C = 65.6; // 150 °F, pit temp during resting phase
 
 // Collagen rendering rates from https://smoketrailsbbq.com/brisket-holding-masterclass-and-tenderness-model/
@@ -34,6 +35,16 @@ export interface BrisketRecipeState {
   wrappedNotified: boolean;
   restingNotified: boolean;
   finishedNotified: boolean;
+}
+
+export type BrisketRecipeStartFailure = 'alreadyActive' | 'unknownSmoker' | 'smokerOffline' | 'publishFailed';
+
+/** Thrown by startBrisketRecipe() when the recipe can't start; the state is left untouched. */
+export class BrisketRecipeStartError extends Error {
+  constructor(public readonly failure: BrisketRecipeStartFailure, message: string) {
+    super(message);
+    this.name = 'BrisketRecipeStartError';
+  }
 }
 
 interface FitResult {
@@ -71,8 +82,31 @@ function renderRatePerHour(tempC: number): number {
   return a * Math.exp(b * tempC);
 }
 
+/**
+ * Starts the recipe: publishes the starting pit and probe targets, then tracks the cook.
+ * Throws BrisketRecipeStartError when a recipe is already active, the smoker is unknown or
+ * offline, or a command could not be published.
+ */
 export function startBrisketRecipe(smokerId: string): void {
+  if (recipeStates.get(smokerId)?.active) {
+    throw new BrisketRecipeStartError('alreadyActive', `A brisket recipe is already active for smoker ${smokerId}`);
+  }
+
+  const smoker = getSmokers('all').find((knownSmoker) => knownSmoker.id === smokerId);
+  if (!smoker) {
+    throw new BrisketRecipeStartError('unknownSmoker', `Unknown smoker ${smokerId}`);
+  }
+  if (smoker.status !== 'online') {
+    throw new BrisketRecipeStartError('smokerOffline', `Smoker ${smokerId} is offline`);
+  }
+
   console.log(`[BrisketRecipe] Starting recipe for smokerId=${smokerId}`);
+
+  const published = publishSetting(smokerId, 'targetTemp', BRISKET_START_COOK_TEMP_C)
+    && publishSetting(smokerId, 'probe1Target', RESTING_TRANSITION_PROBE_TEMP_C);
+  if (!published) {
+    throw new BrisketRecipeStartError('publishFailed', `Could not send the starting targets to smoker ${smokerId}: MQTT is disconnected`);
+  }
 
   const state: BrisketRecipeState = {
     active: true,
@@ -85,10 +119,6 @@ export function startBrisketRecipe(smokerId: string): void {
   };
 
   recipeStates.set(smokerId, state);
-
-  // Publish initial commands
-  publishSetting(smokerId, 'targetTemp', BRISKET_START_COOK_TEMP_C);
-  publishSetting(smokerId, 'probe1Target', RESTING_TRANSITION_PROBE_TEMP_C);
 
   console.log(`[BrisketRecipe] smokerId=${smokerId} initialized to ${BRISKET_START_COOK_TEMP_C}°C pit, ${RESTING_TRANSITION_PROBE_TEMP_C}°C probe target`);
 }
@@ -160,8 +190,14 @@ export function initBrisketRecipeService(): void {
     // Transition to wrapped phase
     state.wrappedNotified = true;
     state.phase = 'wrapped';
-    publishSetting(smokerId, 'targetTemp', BRISKET_WRAP_COOK_TEMP_C);
-    console.log(`[BrisketRecipe] smokerId=${smokerId} stall detected at ${probeTemp}°C — transitioning to wrapped phase, raising temp to ${BRISKET_WRAP_COOK_TEMP_C}°C`);
+    // While the wrap temp equals the start temp, publishing it would only overwrite a pit target
+    // the user set by hand, so the target is changed only when the two differ.
+    if (BRISKET_WRAP_COOK_TEMP_C !== BRISKET_START_COOK_TEMP_C) {
+      publishSetting(smokerId, 'targetTemp', BRISKET_WRAP_COOK_TEMP_C);
+      console.log(`[BrisketRecipe] smokerId=${smokerId} stall detected at ${probeTemp}°C — transitioning to wrapped phase, setting wrap temp to ${BRISKET_WRAP_COOK_TEMP_C}°C`);
+    } else {
+      console.log(`[BrisketRecipe] smokerId=${smokerId} stall detected at ${probeTemp}°C — transitioning to wrapped phase, pit target unchanged`);
+    }
     telemetryEmitter.emit('sendNotification', smokerId, 'Wrap Your Brisket!', 'Stall detected — time to wrap.');
   });
 }
